@@ -1,0 +1,74 @@
+import 'app_database.dart';
+import 'entities/campaign.dart';
+import 'entities/campaign_sensor.dart';
+import 'entities/job.dart';
+
+class MockDataSeeder {
+  static Future<void> seedDatabase(AppDatabase database) async {
+    // 1. Controlliamo se esiste già una campagna per evitare duplicati ad ogni avvio
+    final existingCampaign = await database.campaignDao.findCampaignById("60d5ec49f1b2c8b1f8e4e1a1");
+    if (existingCampaign != null) {
+      print("Dati mock già presenti nel database. Skip seeder.");
+      return;
+    }
+
+    print("Popolamento del database con i dati Mock in corso...");
+
+    // 2. Creiamo la Campagna Mock
+    final mockCampaign = Campaign(
+      id: "60d5ec49f1b2c8b1f8e4e1a1",
+      campaignIDMW: "MW_CAMP_98765",
+      title: "Monitoraggio del traffico urbano",
+      description: "Abbiamo bisogno di raccogliere dati sul livello di traffico e rumore nella tua zona. Assicurati di inquadrare bene la strada e registrare l'audio circostante.",
+      campaignType: "Pos",
+      question: "Quanti veicoli pesanti (camion/autobus) hai visto passare mentre registravi?",
+      geojson: '{"type":"MultiPoint","coordinates":[[11.3426, 44.4949], [11.3430, 44.4955]]}',
+      buffer: 15,
+      begin: "2026-08-01T00:00:00.000Z",
+      end: "2026-08-31T23:59:59.000Z",
+      timeToComplete: "2026-08-10T12:00:00.000Z",
+      totalJobs: 20,
+    );
+    await database.campaignDao.insertCampaign(mockCampaign);
+
+    // 3. Creiamo i Sensori Mock richiesti
+    final mockSensors = [
+      CampaignSensor(
+        campaignId: mockCampaign.id,
+        name: "Photo",
+        maxReadings: 2,
+        timeInterval: 0,
+        spaceInterval: 10,
+        instruction: "Fai una foto nitida della carreggiata.",
+      ),
+      CampaignSensor(
+        campaignId: mockCampaign.id,
+        name: "Audio",
+        maxReadings: 1,
+        timeInterval: 0,
+        spaceInterval: 0,
+        instruction: "Registra 10 secondi di audio ambientale.",
+      ),
+    ];
+    await database.campaignDao.insertCampaignSensors(mockSensors);
+
+    // 4. Creiamo il Job Mock assegnato al Worker
+    final mockJob = Job(
+      id: "65c3d2e1f1b2c8b1f8e4e999",
+      slotIDMW: "SLOT_001",
+      workerIDMW: "MW_WORKER_12345",
+      campaignID: mockCampaign.id,
+      campaignIDMW: mockCampaign.campaignIDMW,
+      active: true, // Il job è in corso
+      cancel: false,
+      readyToRate: false,
+      failed: false,
+      success: false,
+      answer: null,
+      failReason: null,
+    );
+    await database.jobDao.insertJob(mockJob);
+
+    print("Database popolato con successo!");
+  }
+}
