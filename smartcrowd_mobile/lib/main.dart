@@ -15,7 +15,7 @@ void main() async {
   final database = await $FloorAppDatabase.databaseBuilder('smartcrowd_worker.db').build();
 
   // 3. Esegue il seeder (se la campagna esiste già, salterà l'inserimento)
-  await MockDataSeeder.seedDatabase(database);
+  //await MockDataSeeder.seedDatabase(database);
 
   // 4. Avvia l'interfaccia grafica passandole il database pronto all'uso
   runApp(SmartCrowdApp(database: database));
@@ -42,7 +42,7 @@ class SmartCrowdApp extends StatelessWidget {
         ),
       ),
       // Mostra la WelcomeScreen all'avvio
-      home: const WelcomeScreen(),
+      home: WelcomeScreen(database: database),
     );
   }
 }
