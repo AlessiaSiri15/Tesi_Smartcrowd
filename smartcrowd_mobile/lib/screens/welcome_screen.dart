@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'qr_scanner_screen.dart';
 import '../database/app_database.dart';
 import '../database/mock_data_seeder.dart';
+import 'mission_details_screen.dart';
 
 class WelcomeScreen extends StatelessWidget {
   // Aggiungiamo il database come parametro per poterlo usare
@@ -81,8 +82,14 @@ class WelcomeScreen extends StatelessWidget {
                         const SnackBar(content: Text('Missione pronta!')),
                       );
 
-                      // TODO: Creeremo la MissionDetailsScreen nel prossimo step
-                      print("Navigazione verso i dettagli della missione...");
+                      // Rimpiazza la WelcomeScreen con la schermata dei dettagli
+                      // (usiamo pushReplacement così se preme "indietro" non torna allo scanner)
+                      Navigator.pushReplacement(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => MissionDetailsScreen(database: database),
+                        ),
+                      );
                     }
                   }
                 },
