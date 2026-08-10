@@ -22,7 +22,7 @@ class MockDataSeeder {
       description: "Abbiamo bisogno di raccogliere dati sul livello di traffico e rumore nella tua zona. Assicurati di inquadrare bene la strada e registrare l'audio circostante.",
       campaignType: "Pos",
       question: "Quanti veicoli pesanti (camion/autobus) hai visto passare mentre registravi?",
-      geojson: '{"type":"MultiPoint","coordinates":[[11.3426, 44.4949], [11.3430, 44.4955], [11.3440, 44.4950], [11.3435, 44.4940]]}',      buffer: 15,
+      geojson: '{"type":"Polygon","coordinates":[[[-122.090, 37.425], [-122.080, 37.425], [-122.080, 37.415], [-122.090, 37.415], [-122.090, 37.425]]]}',
       begin: "2026-08-01T00:00:00.000Z",
       end: "2026-08-31T23:59:59.000Z",
       timeToComplete: "2026-08-10T12:00:00.000Z",
