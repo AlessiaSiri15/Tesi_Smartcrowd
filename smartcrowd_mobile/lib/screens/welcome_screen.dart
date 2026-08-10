@@ -84,7 +84,7 @@ class WelcomeScreen extends StatelessWidget {
 
                       // Rimpiazza la WelcomeScreen con la schermata dei dettagli
                       // (usiamo pushReplacement così se preme "indietro" non torna allo scanner)
-                      Navigator.pushReplacement(
+                      Navigator.push(
                         context,
                         MaterialPageRoute(
                           builder: (context) => MissionDetailsScreen(database: database),

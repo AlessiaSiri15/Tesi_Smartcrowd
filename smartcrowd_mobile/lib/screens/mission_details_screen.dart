@@ -2,11 +2,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../database/app_database.dart';
 import '../database/entities/campaign.dart';
 import '../database/entities/campaign_sensor.dart';
-import 'package:geolocator/geolocator.dart';
 
 class MissionDetailsScreen extends StatefulWidget {
   final AppDatabase database;
@@ -24,11 +24,42 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
 
   // Variabili per la mappa
   List<LatLng> _targetPoints = [];
+  LatLng? _userLocation;
+  bool _hasLocationPermission = false;
 
   @override
   void initState() {
     super.initState();
     _loadMissionData();
+    _requestLocationImmediately(); // Chiediamo subito i permessi!
+  }
+
+  // --- NUOVA LOGICA DEI PERMESSI IMMEDIATI ---
+  Future<void> _requestLocationImmediately() async {
+    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      print("GPS spento.");
+      return;
+    }
+
+    LocationPermission permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      // Chiediamo i permessi esplicitamente
+      permission = await Geolocator.requestPermission();
+    }
+
+    if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
+      setState(() {
+        _hasLocationPermission = true;
+      });
+      // Otteniamo la posizione per disegnarla subito sulla mappa
+      Position currentPosition = await Geolocator.getCurrentPosition();
+      setState(() {
+        _userLocation = LatLng(currentPosition.latitude, currentPosition.longitude);
+      });
+    } else {
+      print("Permessi negati dall'utente.");
+    }
   }
 
   Future<void> _loadMissionData() async {
@@ -38,21 +69,18 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
       final campaign = await widget.database.campaignDao.findCampaignById(activeJob.campaignID);
       final sensors = await widget.database.campaignDao.findSensorsForCampaign(activeJob.campaignID);
 
-      // Decodifichiamo il GeoJSON per la mappa!
       List<LatLng> extractedPoints = [];
       if (campaign != null && campaign.geojson != null) {
         try {
           final geoData = jsonDecode(campaign.geojson!);
-          // Il nostro mock è un MultiPoint con array di coordinate [lng, lat]
-          if (geoData['type'] == 'MultiPoint') {
+          if (geoData['type'] == 'MultiPoint' || geoData['type'] == 'Polygon') {
             final List coordinates = geoData['coordinates'];
             for (var coord in coordinates) {
-              // Attenzione: GeoJSON usa sempre [Longitudine, Latitudine]
               extractedPoints.add(LatLng(coord[1], coord[0]));
             }
           }
         } catch (e) {
-          print("Errore nella lettura del GeoJSON: $e");
+          print("Errore GeoJSON: $e");
         }
       }
 
@@ -79,7 +107,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
     }
   }
 
-
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
@@ -90,7 +117,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
       return const Scaffold(body: Center(child: Text("Errore: Nessuna missione trovata.")));
     }
 
-    // Determiniamo se è una campagna su posizione
     final isPositional = _campaign!.campaignType == 'Pos';
 
     return Scaffold(
@@ -100,6 +126,10 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
         backgroundColor: Colors.white,
         foregroundColor: Colors.black,
         elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new),
+          onPressed: () => Navigator.pop(context),
+        ),
       ),
       body: SafeArea(
         child: Column(
@@ -109,42 +139,48 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // --- MAPPA (Mostrata solo se ci sono coordinate) ---
+                    // --- MAPPA CON POLIGONO E UTENTE ---
                     if (isPositional && _targetPoints.isNotEmpty)
                       SizedBox(
                         height: 200,
                         width: double.infinity,
                         child: FlutterMap(
                           options: MapOptions(
-                            // Centriamo la mappa sul primo punto
                             initialCenter: _targetPoints.first,
-                            initialZoom: 16.0,
+                            initialZoom: 15.0,
                           ),
                           children: [
                             TileLayer(
                               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                               userAgentPackageName: 'com.smartcrowd.app',
                             ),
-                            // Disegniamo i cerchi per indicare l'area valida (il buffer)
-                            CircleLayer(
-                              circles: _targetPoints.map((point) => CircleMarker(
-                                point: point,
-                                color: Colors.blue.withValues(alpha: 0.3),
-                                borderColor: Colors.blue,
-                                borderStrokeWidth: 2,
-                                radius: _campaign!.buffer?.toDouble() ?? 20.0,                                useRadiusInMeter: true,
-                              )).toList(),
+                            PolygonLayer(
+                              polygons: [
+                                Polygon(
+                                  points: _targetPoints,
+                                  color: Colors.blue.withValues(alpha: 0.3),
+                                  borderColor: Colors.blue,
+                                  borderStrokeWidth: 3,
+                                ),
+                              ],
                             ),
-                            // Mettiamo un pin rosso esatto sui punti
-                            MarkerLayer(
-                              markers: _targetPoints.map((point) => Marker(
-                                point: point,
-                                width: 40,
-                                height: 40,
-                                // 5. "builder: (ctx) =>" è stato sostituito direttamente da "child:"
-                                child: const Icon(Icons.location_pin, color: Colors.red, size: 40),
-                              )).toList(),
-                            ),
+                            if (_userLocation != null)
+                              MarkerLayer(
+                                markers: [
+                                  Marker(
+                                    point: _userLocation!,
+                                    width: 40,
+                                    height: 40,
+                                    child: Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        const Icon(Icons.circle, color: Colors.white, size: 24),
+                                        Icon(Icons.circle, color: Colors.blue[700], size: 18),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                           ],
                         ),
                       ),
@@ -154,24 +190,8 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // --- BADGE TIPO CAMPAGNA ---
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: isPositional ? Colors.orange[100] : Colors.green[100],
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              isPositional ? "📍 Basata su Posizione" : "🌍 Campagna Globale",
-                              style: TextStyle(
-                                color: isPositional ? Colors.orange[900] : Colors.green[900],
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
                           const SizedBox(height: 16),
 
-                          // --- TITOLO E DESCRIZIONE ---
                           Text(
                             _campaign!.title,
                             style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
@@ -183,7 +203,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                           ),
                           const SizedBox(height: 30),
 
-                          // --- SENSORI RICHIESTI ---
                           const Text(
                             "Cosa dovrai raccogliere:",
                             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
@@ -191,17 +210,33 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                           const SizedBox(height: 10),
 
                           ..._sensors.map((sensor) {
+                            String timeConstraint = sensor.timeInterval > 0 ? "⏱ Ogni ${sensor.timeInterval} s  " : "";
+                            String spaceConstraint = sensor.spaceInterval > 0 ? "📏 Ogni ${sensor.spaceInterval} m" : "";
+
                             return Card(
                               margin: const EdgeInsets.only(bottom: 10),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                               child: ListTile(
                                 leading: CircleAvatar(
-                                  backgroundColor: Colors.blue.withOpacity(0.1),
+                                  backgroundColor: Colors.blue.withValues(alpha: 0.1),
                                   child: Icon(_getSensorIcon(sensor.name), color: Colors.blue),
                                 ),
                                 title: Text(sensor.name),
-                                subtitle: Text(sensor.instruction ?? "Nessuna istruzione"),
-                                trailing: Text("${sensor.maxReadings}x", style: const TextStyle(fontWeight: FontWeight.bold)),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(sensor.instruction ?? "Nessuna istruzione"),
+                                    if (timeConstraint.isNotEmpty || spaceConstraint.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 6.0),
+                                        child: Text(
+                                          "$timeConstraint$spaceConstraint",
+                                          style: TextStyle(color: Colors.red[700], fontWeight: FontWeight.w600, fontSize: 13),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                trailing: Text("${sensor.maxReadings}x", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                               ),
                             );
                           }).toList(),
@@ -223,8 +258,21 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
               child: SafeArea(
                 child: ElevatedButton(
                   onPressed: () {
+                    // SE E' POSIZIONALE MA NON HA I PERMESSI, LO BLOCCIAMO QUI
+                    if (isPositional && !_hasLocationPermission) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Devi concedere i permessi GPS per questa missione.')),
+                      );
+                      return;
+                    }
+
+                    if (isPositional) {
+                      // TODO: Algoritmo Ray Casting per verificare se _userLocation è dentro _targetPoints
+                      print("Controllo Geofencing prima di avviare...");
+                    }
+
                     print("Inizio fase di raccolta dati!");
-                    // TODO: Passaggio alla schermata dei Task
+                    // TODO: Navigazione verso la schermata dei Task
                   },
                   style: ElevatedButton.styleFrom(
                     minimumSize: const Size(double.infinity, 55),
