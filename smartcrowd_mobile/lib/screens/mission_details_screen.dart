@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import '../database/app_database.dart';
 import '../database/entities/campaign.dart';
 import '../database/entities/campaign_sensor.dart';
+import 'task_screen.dart';
 
 class MissionDetailsScreen extends StatefulWidget {
   final AppDatabase database;
@@ -18,12 +19,10 @@ class MissionDetailsScreen extends StatefulWidget {
 }
 
 class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
-  // --- STATO DELLA SCHERMATA ---
   Campaign? _campaign;
   List<CampaignSensor> _sensors = [];
   bool _isLoading = true;
 
-  // --- STATO DELLA MAPPA E POSIZIONE ---
   List<LatLng> _targetPoints = [];
   LatLng? _userLocation;
   bool _hasLocationPermission = false;
@@ -35,13 +34,11 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
     _initScreen();
   }
 
-  // Inizializzazione ordinata: prima i dati, poi i permessi
   Future<void> _initScreen() async {
     await _loadMissionData();
-    await _requestLocationImmediately();
+    // Non blocchiamo il caricamento della pagina per colpa del GPS
+    _requestLocationImmediately();
   }
-
-  // --- LOGICA DI BUSINESS ---
 
   Future<void> _loadMissionData() async {
     final activeJob = await widget.database.jobDao.findActiveJob();
@@ -52,7 +49,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
 
       List<LatLng> extractedPoints = [];
 
-      // Decodifica intelligente del GeoJSON (Supporta MultiPoint e Polygon)
       if (campaign != null && campaign.geojson != null) {
         try {
           final geoData = jsonDecode(campaign.geojson!);
@@ -65,7 +61,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
           } else if (geoData['type'] == 'Polygon') {
             final List rings = geoData['coordinates'];
             if (rings.isNotEmpty) {
-              // Estraiamo solo l'anello esterno del poligono
               final List exteriorRing = rings[0];
               for (var coord in exteriorRing) {
                 extractedPoints.add(LatLng(coord[1], coord[0]));
@@ -84,18 +79,13 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
         _isLoading = false;
       });
     } else {
-      setState(() {
-        _isLoading = false;
-      });
+      setState(() => _isLoading = false);
     }
   }
 
   Future<void> _requestLocationImmediately() async {
     bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      debugPrint("GPS spento dalle impostazioni del telefono.");
-      return;
-    }
+    if (!serviceEnabled) return;
 
     LocationPermission permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
@@ -103,35 +93,65 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
     }
 
     if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
-      setState(() => _hasLocationPermission = true);
+      if (mounted) {
+        setState(() => _hasLocationPermission = true);
+      }
 
       try {
-        // 1. Proviamo a prendere l'ultima posizione salvata in memoria (Istantaneo)
+        // Lettura rapida dalla memoria
         Position? lastKnown = await Geolocator.getLastKnownPosition();
-        if (lastKnown != null) {
+        if (lastKnown != null && mounted) {
           setState(() {
             _userLocation = LatLng(lastKnown.latitude, lastKnown.longitude);
           });
-          debugPrint("Trovata posizione in cache: ${lastKnown.latitude}, ${lastKnown.longitude}");
         }
 
-        // 2. Chiediamo la posizione precisa, ma mettiamo un TIMEOUT di 5 secondi per non bloccare l'app
+        // Lettura satellitare con tolleranza (se fallisce, tiene la lastKnown)
         Position currentPosition = await Geolocator.getCurrentPosition(
-          // timeLimit evita che l'app rimanga in attesa all'infinito se sei al chiuso
+          desiredAccuracy: LocationAccuracy.high,
           timeLimit: const Duration(seconds: 5),
         );
 
-        // 3. Aggiorniamo con la posizione ultra-precisa
-        setState(() {
-          _userLocation = LatLng(currentPosition.latitude, currentPosition.longitude);
-        });
-        debugPrint("Trovata posizione esatta: ${currentPosition.latitude}, ${currentPosition.longitude}");
-
+        if (mounted) {
+          setState(() {
+            _userLocation = LatLng(currentPosition.latitude, currentPosition.longitude);
+          });
+        }
       } catch (e) {
-        debugPrint("Il GPS ci sta mettendo troppo o ha dato errore: $e");
-        // Se va in timeout ma avevamo già la posizione in cache (Punto 1), l'utente vedrà comunque il suo pallino!
+        debugPrint("Timeout GPS: Impossibile ottenere la posizione esatta al momento.");
       }
     }
+  }
+
+  // --- ALGORITMO GEOFENCING (Ray Casting) ---
+  bool _isPointInsidePolygon(LatLng point, List<LatLng> polygon) {
+    if (polygon.isEmpty) return false;
+
+    int intersectCount = 0;
+    for (int i = 0; i < polygon.length; i++) {
+      LatLng vertA = polygon[i];
+      LatLng vertB = polygon[(i + 1) % polygon.length];
+
+      if (_rayCastIntersect(point, vertA, vertB)) {
+        intersectCount++;
+      }
+    }
+    return (intersectCount % 2) == 1;
+  }
+
+  bool _rayCastIntersect(LatLng point, LatLng vertA, LatLng vertB) {
+    double px = point.longitude, py = point.latitude;
+    double ax = vertA.longitude, ay = vertA.latitude;
+    double bx = vertB.longitude, by = vertB.latitude;
+
+    if (py == ay || py == by) py += 0.00000001;
+    if (py < ay && py < by) return false;
+    if (py > ay && py > by) return false;
+    if (px > ax && px > bx) return false;
+    if (px < ax && px < bx) return true;
+
+    double intersectX = ax + ((py - ay) / (by - ay)) * (bx - ax);
+    return px <= intersectX;
   }
 
   IconData _getSensorIcon(String sensorName) {
@@ -143,10 +163,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
     }
   }
 
-  // --- WIDGET BUILDERS SEPARATI PER PULIZIA ---
-
-  // --- WIDGET BUILDERS SEPARATI PER PULIZIA ---
-
   Widget _buildMapSection() {
     return SizedBox(
       height: 250,
@@ -156,8 +172,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
-              // All'inizio centriamo la mappa sulla missione
-              initialCenter: _targetPoints.first,
+              initialCenter: _targetPoints.isNotEmpty ? _targetPoints.first : const LatLng(0,0),
               initialZoom: 15.0,
             ),
             children: [
@@ -175,7 +190,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                   ),
                 ],
               ),
-              // Il pallino blu della posizione dell'utente
               if (_userLocation != null)
                 MarkerLayer(
                   markers: [
@@ -195,35 +209,36 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                 ),
             ],
           ),
-
-          // --- CONTROLLI MAPPA (ZOOM E POSIZIONE) ---
           Positioned(
             right: 12,
             bottom: 12,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Bottone "Centra su di me" (mostrato solo se abbiamo la posizione)
-                if (_userLocation != null) ...[
-                  FloatingActionButton.small(
-                    heroTag: "btnLocateMe",
-                    backgroundColor: Colors.white,
-                    child: Icon(Icons.my_location, color: Colors.blue[700]),
-                    onPressed: () {
-                      _mapController.move(_userLocation!, 16.0);
-                    },
+                // Ora il mirino appare SEMPRE. Se non ha la posizione, cliccandolo riprova a cercarla!
+                FloatingActionButton.small(
+                  heroTag: "btnLocateMe",
+                  backgroundColor: Colors.white,
+                  child: Icon(
+                    _userLocation != null ? Icons.my_location : Icons.location_searching,
+                    color: _userLocation != null ? Colors.blue[700] : Colors.red,
                   ),
-                  const SizedBox(height: 16),
-                ],
-
-                // Bottoni Zoom + e -
+                  onPressed: () {
+                    if (_userLocation != null) {
+                      _mapController.move(_userLocation!, 16.0);
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cerco la tua posizione...')));
+                      _requestLocationImmediately(); // Riprova a forzare il GPS
+                    }
+                  },
+                ),
+                const SizedBox(height: 16),
                 FloatingActionButton.small(
                   heroTag: "btnZoomIn",
                   backgroundColor: Colors.white,
                   child: const Icon(Icons.add, color: Colors.black),
                   onPressed: () => _mapController.move(_mapController.camera.center, _mapController.camera.zoom + 1),
                 ),
-                const SizedBox(height: 8),
                 FloatingActionButton.small(
                   heroTag: "btnZoomOut",
                   backgroundColor: Colors.white,
@@ -240,13 +255,8 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-
-    if (_campaign == null) {
-      return const Scaffold(body: Center(child: Text("Errore: Nessuna missione trovata.")));
-    }
+    if (_isLoading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (_campaign == null) return const Scaffold(body: Center(child: Text("Errore: Nessuna missione trovata.")));
 
     final isPositional = _campaign!.campaignType == 'Pos';
 
@@ -270,38 +280,21 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Mostriamo la mappa solo se serve e se abbiamo le coordinate
-                    if (isPositional && _targetPoints.isNotEmpty)
-                      _buildMapSection(),
-
+                    if (isPositional && _targetPoints.isNotEmpty) _buildMapSection(),
                     Padding(
                       padding: const EdgeInsets.all(20.0),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Badge Tipologia
-
                           const SizedBox(height: 16),
-
-                          // Info Campagna
-                          Text(
-                            _campaign!.title,
-                            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                          ),
+                          Text(_campaign!.title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 12),
-                          Text(
-                            _campaign!.description,
-                            style: TextStyle(fontSize: 16, color: Colors.grey[800], height: 1.5),
-                          ),
+                          Text(_campaign!.description, style: TextStyle(fontSize: 16, color: Colors.grey[800], height: 1.5)),
                           const SizedBox(height: 30),
-
-                          // Lista Sensori
-                          const Text(
-                            "Cosa dovrai raccogliere:",
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                          ),
+                          const Text("Cosa dovrai raccogliere:", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 12),
 
+                          // --- QUI HO RIPRISTINATO I VINCOLI DI TEMPO E SPAZIO ---
                           ..._sensors.map((sensor) {
                             String timeConstraint = sensor.timeInterval > 0 ? "⏱ Ogni ${sensor.timeInterval} s  " : "";
                             String spaceConstraint = sensor.spaceInterval > 0 ? "📏 Ogni ${sensor.spaceInterval} m" : "";
@@ -338,10 +331,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                                       ),
                                   ],
                                 ),
-                                trailing: Text(
-                                    "${sensor.maxReadings}x",
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)
-                                ),
+                                trailing: Text("${sensor.maxReadings}x", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                               ),
                             );
                           }).toList(),
@@ -353,7 +343,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
               ),
             ),
 
-            // --- BOTTOM BAR: START BUTTON ---
+            // --- BOTTONE DI START ---
             Container(
               padding: const EdgeInsets.all(20),
               decoration: const BoxDecoration(
@@ -364,14 +354,39 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                 child: ElevatedButton(
                   onPressed: () {
                     if (isPositional && !_hasLocationPermission) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Permessi GPS necessari per questa missione.')),
-                      );
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Permessi GPS necessari.')));
                       return;
                     }
 
-                    debugPrint("Inizio fase di raccolta dati!");
-                    // TODO: Navigazione verso la TaskScreen
+                    if (isPositional) {
+                      if (_userLocation == null) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('GPS non trovato, usa il mirino rosso sulla mappa per forzare la ricerca.')));
+                        return;
+                      }
+
+                      bool isInside = _isPointInsidePolygon(_userLocation!, _targetPoints);
+                      if (!isInside) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Avvicinati! Sei fuori dall\'area.'),
+                            backgroundColor: Colors.red,
+                          ),
+                        );
+                        return;
+                      }
+                    }
+
+                    // Se passa i controlli, va alla task screen
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => TaskScreen(
+                          database: widget.database,
+                          campaign: _campaign!,
+                          sensors: _sensors,
+                        ),
+                      ),
+                    );
                   },
                   style: ElevatedButton.styleFrom(
                     minimumSize: const Size(double.infinity, 55),
@@ -379,10 +394,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   ),
-                  child: const Text(
-                    "Inizia Missione",
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
+                  child: const Text("Inizia Missione", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 ),
               ),
             )

@@ -25,7 +25,7 @@ class MockDataSeeder {
       geojson: '{"type":"Polygon","coordinates":[[[-122.090, 37.425], [-122.080, 37.425], [-122.080, 37.415], [-122.090, 37.415], [-122.090, 37.425]]]}',
       begin: "2026-08-01T00:00:00.000Z",
       end: "2026-08-31T23:59:59.000Z",
-      timeToComplete: "2026-08-10T12:00:00.000Z",
+      timeToComplete: "00:10:00",
       totalJobs: 20,
     );
     await database.campaignDao.insertCampaign(mockCampaign);
@@ -47,6 +47,14 @@ class MockDataSeeder {
         timeInterval: 0,
         spaceInterval: 0,
         instruction: "Registra 10 secondi di audio ambientale.",
+      ),
+      CampaignSensor(
+        campaignId: mockCampaign.id,
+        name: "Accelerometer",
+        maxReadings: 1,
+        timeInterval: 0,
+        spaceInterval: 0,
+        instruction: "Registra il sensore",
       ),
     ];
     await database.campaignDao.insertCampaignSensors(mockSensors);
