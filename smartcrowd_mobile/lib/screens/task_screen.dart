@@ -1,17 +1,24 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:permission_handler/permission_handler.dart';
+
 import '../database/app_database.dart';
 import '../database/entities/campaign.dart';
 import '../database/entities/campaign_sensor.dart';
+import '../database/entities/job.dart';
+import '../database/entities/data_record.dart'; // Import dell'entità reale!
 
 class TaskScreen extends StatefulWidget {
   final AppDatabase database;
+  final Job job;
   final Campaign campaign;
   final List<CampaignSensor> sensors;
 
   const TaskScreen({
     Key? key,
     required this.database,
+    required this.job,
     required this.campaign,
     required this.sensors,
   }) : super(key: key);
@@ -21,133 +28,286 @@ class TaskScreen extends StatefulWidget {
 }
 
 class _TaskScreenState extends State<TaskScreen> {
+  // Ora salviamo i dati organizzandoli per NOME del sensore
+  Map<String, List<DataRecord>> _collectedData = {};
+
+  final TextEditingController _questionController = TextEditingController();
+  Position? _currentPosition;
+  StreamSubscription<Position>? _positionStream;
+
   Timer? _timer;
-  Duration _remainingTime = const Duration(minutes: 30); // Fallback di default
+  Duration _remainingTime = const Duration(minutes: 30);
 
   @override
   void initState() {
     super.initState();
-    _initTimer();
+    _initMissionTimer();
+    _startLocationStream();
+    _loadExistingRecords(); // Carica i dati dal DB al via!
   }
 
   @override
   void dispose() {
-    // Fondamentale: spegnere il timer quando si esce dalla pagina per evitare crash
     _timer?.cancel();
+    _positionStream?.cancel();
+    _questionController.dispose();
     super.dispose();
   }
 
-  // --- LOGICA DEL TIMER ---
-  void _initTimer() {
-    // 1. Decodifichiamo la stringa "timeToComplete" del database
-    String timeStr = widget.campaign.timeToComplete;
+  // =========================================================================
+  // CARICAMENTO DAL DB LOCALE FLOOR
+  // =========================================================================
+  Future<void> _loadExistingRecords() async {
+    // 1. Inizializza liste vuote per evitare null
+    Map<String, List<DataRecord>> freshData = {};
+    for (var sensor in widget.sensors) {
+      freshData[sensor.name] = [];
+    }
 
-    if (timeStr.contains(':')) {
-      // Se è in formato "HH:mm:ss" o "mm:ss"
-      List<String> parts = timeStr.split(':');
-      if (parts.length == 3) {
-        _remainingTime = Duration(
-          hours: int.tryParse(parts[0]) ?? 0,
-          minutes: int.tryParse(parts[1]) ?? 0,
-          seconds: int.tryParse(parts[2]) ?? 0,
-        );
-      } else if (parts.length == 2) {
-        _remainingTime = Duration(
-          minutes: int.tryParse(parts[0]) ?? 0,
-          seconds: int.tryParse(parts[1]) ?? 0,
-        );
-      }
-    } else {
-      // Se è un numero semplice (assumiamo siano minuti, es. "30")
-      int? minutes = int.tryParse(timeStr);
-      if (minutes != null) {
-        _remainingTime = Duration(minutes: minutes);
+    // 2. Chiediamo al Database i dati per QUESTO Job
+    final records = await widget.database.dataRecordDao.findRecordsForJob(widget.job.id);
+
+    // 3. Riempiamo le liste
+    for (var record in records) {
+      if (freshData.containsKey(record.sensorName)) {
+        freshData[record.sensorName]!.add(record);
       }
     }
 
-    // 2. Facciamo partire il conto alla rovescia (1 tick al secondo)
+    // 4. Aggiorniamo la UI
+    if (mounted) {
+      setState(() {
+        _collectedData = freshData;
+      });
+    }
+  }
+
+  // =========================================================================
+  // MOTORE DEL TEMPO E SPAZIO
+  // =========================================================================
+  void _initMissionTimer() {
+    String timeStr = widget.campaign.timeToComplete;
+    if (timeStr.contains(':')) {
+      List<String> parts = timeStr.split(':');
+      if (parts.length == 3) {
+        _remainingTime = Duration(hours: int.tryParse(parts[0]) ?? 0, minutes: int.tryParse(parts[1]) ?? 0, seconds: int.tryParse(parts[2]) ?? 0);
+      } else if (parts.length == 2) {
+        _remainingTime = Duration(minutes: int.tryParse(parts[0]) ?? 0, seconds: int.tryParse(parts[1]) ?? 0);
+      }
+    } else {
+      _remainingTime = Duration(minutes: int.tryParse(timeStr) ?? 30);
+    }
+
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_remainingTime.inSeconds > 0) {
-        setState(() {
-          _remainingTime -= const Duration(seconds: 1);
-        });
+        setState(() => _remainingTime -= const Duration(seconds: 1));
       } else {
-        // IL TEMPO È SCADUTO
         _timer?.cancel();
         _showTimeoutDialog();
       }
     });
   }
 
-  // Formatta la Duration in una stringa leggibile "MM:SS" (es. "14:05")
   String _formatDuration(Duration duration) {
     String twoDigits(int n) => n.toString().padLeft(2, "0");
     String minutes = twoDigits(duration.inMinutes.remainder(60));
     String seconds = twoDigits(duration.inSeconds.remainder(60));
-
-    if (duration.inHours > 0) {
-      return "${duration.inHours}:$minutes:$seconds";
-    }
-    return "$minutes:$seconds";
+    return duration.inHours > 0 ? "${duration.inHours}:$minutes:$seconds" : "$minutes:$seconds";
   }
 
-  // --- POPUP E CONTROLLI USCITA ---
+  void _startLocationStream() {
+    const LocationSettings locationSettings = LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 1,
+    );
+    _positionStream = Geolocator.getPositionStream(locationSettings: locationSettings).listen((Position position) {
+      if (mounted) setState(() => _currentPosition = position);
+    });
+  }
+
+  bool _isSensorReady(CampaignSensor sensor) {
+    List<DataRecord> items = _collectedData[sensor.name] ?? [];
+    if (items.isEmpty) return true;
+
+    DataRecord lastItem = items.last;
+    DateTime lastTime = DateTime.parse(lastItem.timestamp); // Riconverte la stringa in ora!
+
+    if (sensor.timeInterval > 0) {
+      int elapsedSeconds = DateTime.now().difference(lastTime).inSeconds;
+      if (elapsedSeconds < sensor.timeInterval) return false;
+    }
+
+    if (_currentPosition != null && sensor.spaceInterval > 0 && lastItem.lat != null && lastItem.lng != null) {
+      double distance = Geolocator.distanceBetween(
+        lastItem.lat!, lastItem.lng!,
+        _currentPosition!.latitude, _currentPosition!.longitude,
+      );
+      if (distance < sensor.spaceInterval) return false;
+    }
+
+    return true;
+  }
+
+  // =========================================================================
+  // SALVATAGGIO E CANCELLAZIONE REALE NEL DATABASE
+  // =========================================================================
+  Future<bool> _checkAndRequestPermissions(String sensorName) async {
+    String name = sensorName.toLowerCase();
+    bool isGranted = true;
+
+    if (name.contains('photo')) {
+      isGranted = await Permission.camera.request().isGranted;
+    } else if (name.contains('video')) {
+      bool cam = await Permission.camera.request().isGranted;
+      bool mic = await Permission.microphone.request().isGranted;
+      isGranted = cam && mic;
+    } else if (name.contains('audio')) {
+      isGranted = await Permission.microphone.request().isGranted;
+    }
+
+    if (!isGranted && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Permesso negato!'), backgroundColor: Colors.red));
+    }
+    return isGranted;
+  }
+
+  Future<void> _executeTask(CampaignSensor sensor) async {
+    bool hasPermission = await _checkAndRequestPermissions(sensor.name);
+    if (!hasPermission) return;
+
+    if (_currentPosition == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ricerca posizione GPS in corso...')));
+      return;
+    }
+
+    final now = DateTime.now();
+    final String extension = sensor.name.toLowerCase().contains('photo') ? '.jpg' :
+    sensor.name.toLowerCase().contains('audio') ? '.mp3' :
+    sensor.name.toLowerCase().contains('video') ? '.mp4' : '.csv';
+
+    final String timeString = "${now.hour}-${now.minute}-${now.second}";
+    final String fakeFileName = "${sensor.name}_$timeString$extension";
+
+    // CREIAMO IL RECORD UFFICIALE
+    final newRecord = DataRecord(
+      jobId: widget.job.id, // Collegato al Job!
+      sensorName: sensor.name,
+      timestamp: now.toIso8601String(), // Salviamo in formato standard stringa
+      lat: _currentPosition!.latitude,
+      lng: _currentPosition!.longitude,
+      payload: fakeFileName, // Per ora finto nome
+    );
+
+    // Salvataggio nel Database
+    await widget.database.dataRecordDao.insertDataRecord(newRecord);
+
+    // Ricarichiamo le liste dal Database per essere certi dello stato!
+    await _loadExistingRecords();
+
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Salvato: $fakeFileName'), backgroundColor: Colors.green));
+  }
+
+  Future<void> _deleteCollectedItem(DataRecord record) async {
+    // Cancellazione dal Database
+    await widget.database.dataRecordDao.deleteDataRecord(record);
+    // Ricarichiamo le liste dal DB
+    await _loadExistingRecords();
+  }
+
+  // =========================================================================
+  // DIALOG E CHIUSURA
+  // =========================================================================
   Future<void> _showExitConfirmation() async {
     final bool? shouldExit = await showDialog<bool>(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Annullare la missione?'),
-          content: const Text('Se esci ora perderai tutti i dati raccolti finora.\nSei sicuro di voler annullare il lavoro?'),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('NO, CONTINUA'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              style: TextButton.styleFrom(foregroundColor: Colors.red),
-              child: const Text('SÌ, ANNULLA'),
-            ),
-          ],
-        );
-      },
+      builder: (context) => AlertDialog(
+        title: const Text('Annullare la missione?'),
+        content: const Text('Se esci ora perderai tutti i dati raccolti finora.\nSei sicuro di voler annullare il lavoro?'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('NO, CONTINUA')),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('SÌ, ANNULLA'),
+          ),
+        ],
+      ),
     );
-
     if (shouldExit == true && mounted) {
+      // Se l'utente annulla il lavoro, svuotiamo il DB dai record parziali
+      await widget.database.dataRecordDao.deleteRecordsForJob(widget.job.id);
       Navigator.of(context).pop();
     }
   }
 
-  // Mostra questo avviso se il timer arriva a zero, e poi forza l'uscita
   void _showTimeoutDialog() {
     showDialog(
       context: context,
-      barrierDismissible: false, // L'utente non può cliccare fuori per chiuderlo
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Tempo Scaduto!'),
-          content: const Text('Il tempo limite per questa missione è terminato. Il lavoro sarà annullato.'),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          actions: [
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(context).pop(); // Chiude il dialog
-                Navigator.of(context).pop(); // Esce dalla schermata Task
-              },
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
-              child: const Text('TORNA ALLA MAPPA'),
-            ),
-          ],
-        );
-      },
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Tempo Scaduto!'),
+        content: const Text('Il tempo limite per questa missione è terminato. Il lavoro sarà annullato.'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        actions: [
+          ElevatedButton(
+            onPressed: () async {
+              await widget.database.dataRecordDao.deleteRecordsForJob(widget.job.id);
+              Navigator.of(context).pop();
+              Navigator.of(context).pop();
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            child: const Text('TORNA ALLA MAPPA'),
+          ),
+        ],
+      ),
     );
+  }
+
+  Future<void> _submitData() async {
+    int totalCollected = _collectedData.values.fold(0, (sum, list) => sum + list.length);
+
+    bool? confirmSubmit = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Inviare i dati?'),
+        content: Text('Hai completato $totalCollected task in totale.\nVuoi concludere e inviare la missione al server?'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('ANNULLA')),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[700], foregroundColor: Colors.white),
+            child: const Text('CONFERMA E INVIA'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmSubmit == true) {
+      // TODO: Invio reale al server
+      // Qui leggeremo tutti i dati da widget.database.dataRecordDao.findRecordsForJob(widget.job.id) e li invieremo
+      debugPrint("Invio dati...");
+      await widget.database.dataRecordDao.deleteRecordsForJob(widget.job.id); // Pulisce dopo l'invio
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dati inviati con successo!')));
+      Navigator.of(context).pop();
+    }
+  }
+
+  // =========================================================================
+  // WIDGET BUILDER
+  // =========================================================================
+  IconData _getSensorIcon(String sensorName) {
+    switch (sensorName.toLowerCase()) {
+      case 'photo': return Icons.camera_alt;
+      case 'audio': return Icons.mic;
+      case 'video': return Icons.videocam;
+      default: return Icons.sensors;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    // Determiniamo se il timer deve diventare rosso (es. mancano meno di 5 minuti)
     final bool isTimeRunningOut = _remainingTime.inMinutes < 5;
 
     return PopScope(
@@ -168,7 +328,6 @@ class _TaskScreenState extends State<TaskScreen> {
             onPressed: _showExitConfirmation,
           ),
           actions: [
-            // --- BADGE DEL TIMER NELL'APPBAR ---
             Center(
               child: Container(
                 margin: const EdgeInsets.only(right: 16),
@@ -176,26 +335,15 @@ class _TaskScreenState extends State<TaskScreen> {
                 decoration: BoxDecoration(
                   color: isTimeRunningOut ? Colors.red.withValues(alpha: 0.1) : Colors.blue.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isTimeRunningOut ? Colors.red : Colors.blue,
-                    width: 1.5,
-                  ),
+                  border: Border.all(color: isTimeRunningOut ? Colors.red : Colors.blue, width: 1.5),
                 ),
                 child: Row(
                   children: [
-                    Icon(
-                      Icons.timer_outlined,
-                      size: 16,
-                      color: isTimeRunningOut ? Colors.red : Colors.blue[700],
-                    ),
+                    Icon(Icons.timer_outlined, size: 16, color: isTimeRunningOut ? Colors.red : Colors.blue[700]),
                     const SizedBox(width: 4),
                     Text(
                       _formatDuration(_remainingTime),
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: isTimeRunningOut ? Colors.red : Colors.blue[800],
-                      ),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isTimeRunningOut ? Colors.red : Colors.blue[800]),
                     ),
                   ],
                 ),
@@ -204,24 +352,180 @@ class _TaskScreenState extends State<TaskScreen> {
           ],
         ),
         body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.campaign.title,
-                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  widget.campaign.description,
-                  style: TextStyle(fontSize: 16, color: Colors.grey[800], height: 1.5),
-                ),
+          child: Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.campaign.title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 12),
+                      Text(widget.campaign.description, style: TextStyle(fontSize: 16, color: Colors.grey[800], height: 1.5)),
+                      const SizedBox(height: 30),
 
-                // (Nel prossimo step inseriremo qui i sensori e il tasto Invia Dati)
-              ],
-            ),
+                      ...widget.sensors.map((sensor) {
+                        final List<DataRecord> items = _collectedData[sensor.name] ?? [];
+                        final int collectedCount = items.length;
+                        final isCompleted = collectedCount >= sensor.maxReadings;
+                        final isReady = _isSensorReady(sensor);
+
+                        String timeConstraint = sensor.timeInterval > 0 ? "⏱ ${sensor.timeInterval}s  " : "";
+                        String spaceConstraint = sensor.spaceInterval > 0 ? "📏 ${sensor.spaceInterval}m" : "";
+
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            side: BorderSide(color: isCompleted ? Colors.green : Colors.grey.shade300, width: isCompleted ? 2 : 1),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16.0),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(_getSensorIcon(sensor.name), size: 28, color: isCompleted ? Colors.green : Colors.blue[700]),
+                                    const SizedBox(width: 16),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(sensor.name.toUpperCase(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                                          if (timeConstraint.isNotEmpty || spaceConstraint.isNotEmpty)
+                                            Text("Vincoli: $timeConstraint$spaceConstraint", style: TextStyle(fontSize: 12, color: Colors.red[700])),
+                                        ],
+                                      ),
+                                    ),
+                                    Text(
+                                      "$collectedCount / ${sensor.maxReadings}",
+                                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isCompleted ? Colors.green : Colors.grey[700]),
+                                    ),
+                                  ],
+                                ),
+                                if (sensor.instruction != null && sensor.instruction!.isNotEmpty) ...[
+                                  const SizedBox(height: 12),
+                                  Text(sensor.instruction!, style: TextStyle(color: Colors.grey[800], fontStyle: FontStyle.italic)),
+                                ],
+                                const SizedBox(height: 16),
+
+                                ElevatedButton.icon(
+                                  onPressed: (isCompleted || !isReady) ? null : () => _executeTask(sensor),
+                                  icon: Icon(isCompleted ? Icons.check : (!isReady ? Icons.hourglass_bottom : Icons.add_circle_outline)),
+                                  label: Text(isCompleted ? "Completato" : (!isReady ? "In attesa vincoli..." : "Raccogli Dato")),
+                                  style: ElevatedButton.styleFrom(
+                                    minimumSize: const Size(double.infinity, 45),
+                                    backgroundColor: isCompleted ? Colors.green : Colors.blue[700],
+                                    foregroundColor: Colors.white,
+                                    disabledBackgroundColor: Colors.grey[300],
+                                    disabledForegroundColor: Colors.grey[600],
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                ),
+
+                                if (items.isNotEmpty) ...[
+                                  const SizedBox(height: 16),
+                                  const Divider(),
+                                  const SizedBox(height: 8),
+                                  const Text("Dati acquisiti:", style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
+                                  const SizedBox(height: 8),
+                                  ...items.map((item) {
+                                    // Riformattiamo l'ora dalla stringa salvata nel DB
+                                    DateTime dt = DateTime.parse(item.timestamp);
+                                    String ora = "${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}:${dt.second.toString().padLeft(2,'0')}";
+
+                                    return Container(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      decoration: BoxDecoration(
+                                        color: Colors.grey[50],
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: Colors.grey.shade200),
+                                      ),
+                                      child: ListTile(
+                                        dense: true,
+                                        leading: Icon(Icons.insert_drive_file, color: Colors.blue[400]),
+                                        title: Text(item.payload, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)), // Usiamo payload per il nome
+                                        subtitle: Text("Ore: $ora", style: const TextStyle(fontSize: 12)),
+                                        trailing: IconButton(
+                                          icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                          onPressed: () => _deleteCollectedItem(item),
+                                          tooltip: "Elimina dato",
+                                        ),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ]
+                              ],
+                            ),
+                          ),
+                        );
+                      }).toList(),
+
+                      if (widget.campaign.question != null && widget.campaign.question!.isNotEmpty) ...[
+                        const SizedBox(height: 20),
+                        Card(
+                          elevation: 0,
+                          color: Colors.blue.withValues(alpha: 0.05),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: Colors.blue.shade200)),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16.0),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Row(
+                                  children: [
+                                    Icon(Icons.help_outline, color: Colors.blue),
+                                    SizedBox(width: 8),
+                                    Text("Rispondi alla domanda", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue)),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Text(widget.campaign.question!, style: const TextStyle(fontSize: 16)),
+                                const SizedBox(height: 12),
+                                TextField(
+                                  controller: _questionController,
+                                  decoration: InputDecoration(
+                                    hintText: "Scrivi qui la tua risposta...",
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
+                                  ),
+                                  maxLines: 3,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, -2))],
+                ),
+                child: SafeArea(
+                  child: ElevatedButton(
+                    onPressed: _submitData,
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 55),
+                      backgroundColor: Colors.blue[700],
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    ),
+                    child: const Text("INVIA DATI", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              )
+            ],
           ),
         ),
       ),

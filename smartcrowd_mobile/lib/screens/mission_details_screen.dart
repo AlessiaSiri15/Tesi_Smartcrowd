@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import '../database/app_database.dart';
 import '../database/entities/campaign.dart';
 import '../database/entities/campaign_sensor.dart';
+import '../database/entities/job.dart'; // IMPORTANTE: Aggiunto l'import del Job
 import 'task_screen.dart';
 
 class MissionDetailsScreen extends StatefulWidget {
@@ -19,6 +20,7 @@ class MissionDetailsScreen extends StatefulWidget {
 }
 
 class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
+  Job? _activeJob; // Salviamo il job attivo
   Campaign? _campaign;
   List<CampaignSensor> _sensors = [];
   bool _isLoading = true;
@@ -36,7 +38,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
 
   Future<void> _initScreen() async {
     await _loadMissionData();
-    // Non blocchiamo il caricamento della pagina per colpa del GPS
     _requestLocationImmediately();
   }
 
@@ -73,6 +74,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
       }
 
       setState(() {
+        _activeJob = activeJob; // Memorizziamo il job
         _campaign = campaign;
         _sensors = sensors;
         _targetPoints = extractedPoints;
@@ -93,12 +95,9 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
     }
 
     if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
-      if (mounted) {
-        setState(() => _hasLocationPermission = true);
-      }
+      if (mounted) setState(() => _hasLocationPermission = true);
 
       try {
-        // Lettura rapida dalla memoria
         Position? lastKnown = await Geolocator.getLastKnownPosition();
         if (lastKnown != null && mounted) {
           setState(() {
@@ -106,7 +105,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
           });
         }
 
-        // Lettura satellitare con tolleranza (se fallisce, tiene la lastKnown)
         Position currentPosition = await Geolocator.getCurrentPosition(
           desiredAccuracy: LocationAccuracy.high,
           timeLimit: const Duration(seconds: 5),
@@ -123,7 +121,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
     }
   }
 
-  // --- ALGORITMO GEOFENCING (Ray Casting) ---
   bool _isPointInsidePolygon(LatLng point, List<LatLng> polygon) {
     if (polygon.isEmpty) return false;
 
@@ -215,7 +212,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Ora il mirino appare SEMPRE. Se non ha la posizione, cliccandolo riprova a cercarla!
                 FloatingActionButton.small(
                   heroTag: "btnLocateMe",
                   backgroundColor: Colors.white,
@@ -228,7 +224,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                       _mapController.move(_userLocation!, 16.0);
                     } else {
                       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cerco la tua posizione...')));
-                      _requestLocationImmediately(); // Riprova a forzare il GPS
+                      _requestLocationImmediately();
                     }
                   },
                 ),
@@ -256,7 +252,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (_campaign == null) return const Scaffold(body: Center(child: Text("Errore: Nessuna missione trovata.")));
+    if (_campaign == null || _activeJob == null) return const Scaffold(body: Center(child: Text("Errore: Nessuna missione trovata.")));
 
     final isPositional = _campaign!.campaignType == 'Pos';
 
@@ -294,7 +290,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                           const Text("Cosa dovrai raccogliere:", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 12),
 
-                          // --- QUI HO RIPRISTINATO I VINCOLI DI TEMPO E SPAZIO ---
                           ..._sensors.map((sensor) {
                             String timeConstraint = sensor.timeInterval > 0 ? "⏱ Ogni ${sensor.timeInterval} s  " : "";
                             String spaceConstraint = sensor.spaceInterval > 0 ? "📏 Ogni ${sensor.spaceInterval} m" : "";
@@ -322,11 +317,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                                         padding: const EdgeInsets.only(top: 8.0),
                                         child: Text(
                                           "$timeConstraint$spaceConstraint",
-                                          style: TextStyle(
-                                              color: Colors.red[700],
-                                              fontWeight: FontWeight.w600,
-                                              fontSize: 13
-                                          ),
+                                          style: TextStyle(color: Colors.red[700], fontWeight: FontWeight.w600, fontSize: 13),
                                         ),
                                       ),
                                   ],
@@ -366,17 +357,11 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
 
                       bool isInside = _isPointInsidePolygon(_userLocation!, _targetPoints);
                       if (!isInside) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Avvicinati! Sei fuori dall\'area.'),
-                            backgroundColor: Colors.red,
-                          ),
-                        );
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Avvicinati! Sei fuori dall\'area.'), backgroundColor: Colors.red));
                         return;
                       }
                     }
 
-                    // Se passa i controlli, va alla task screen
                     Navigator.push(
                       context,
                       MaterialPageRoute(
@@ -384,6 +369,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                           database: widget.database,
                           campaign: _campaign!,
                           sensors: _sensors,
+                          job: _activeJob!, // ORA PASSIAMO IL JOB!
                         ),
                       ),
                     );

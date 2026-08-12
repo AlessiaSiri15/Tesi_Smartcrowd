@@ -36,8 +36,8 @@ class MockDataSeeder {
         campaignId: mockCampaign.id,
         name: "Photo",
         maxReadings: 2,
-        timeInterval: 0,
-        spaceInterval: 10,
+        timeInterval: 10,
+        spaceInterval: 0,
         instruction: "Fai una foto nitida della carreggiata.",
       ),
       CampaignSensor(

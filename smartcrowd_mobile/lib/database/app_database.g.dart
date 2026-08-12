@@ -377,6 +377,19 @@ class _$DataRecordDao extends DataRecordDao {
                   'lat': item.lat,
                   'lng': item.lng,
                   'payload': item.payload
+                }),
+        _dataRecordDeletionAdapter = DeletionAdapter(
+            database,
+            'data_record',
+            ['id'],
+            (DataRecord item) => <String, Object?>{
+                  'id': item.id,
+                  'job_id': item.jobId,
+                  'sensor_name': item.sensorName,
+                  'timestamp': item.timestamp,
+                  'lat': item.lat,
+                  'lng': item.lng,
+                  'payload': item.payload
                 });
 
   final sqflite.DatabaseExecutor database;
@@ -386,6 +399,8 @@ class _$DataRecordDao extends DataRecordDao {
   final QueryAdapter _queryAdapter;
 
   final InsertionAdapter<DataRecord> _dataRecordInsertionAdapter;
+
+  final DeletionAdapter<DataRecord> _dataRecordDeletionAdapter;
 
   @override
   Future<List<DataRecord>> findRecordsForJob(String jobId) async {
@@ -412,6 +427,11 @@ class _$DataRecordDao extends DataRecordDao {
   @override
   Future<void> insertDataRecord(DataRecord record) async {
     await _dataRecordInsertionAdapter.insert(record, OnConflictStrategy.abort);
+  }
+
+  @override
+  Future<void> deleteDataRecord(DataRecord record) async {
+    await _dataRecordDeletionAdapter.delete(record);
   }
 }
 
