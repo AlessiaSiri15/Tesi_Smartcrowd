@@ -2,12 +2,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest_all.dart' as tz;
+import 'package:timezone/timezone.dart' as tz;
 
 import '../database/app_database.dart';
 import '../database/entities/campaign.dart';
 import '../database/entities/campaign_sensor.dart';
 import '../database/entities/job.dart';
-import '../database/entities/data_record.dart'; // Import dell'entità reale!
+import '../database/entities/data_record.dart';
 
 class TaskScreen extends StatefulWidget {
   final AppDatabase database;
@@ -28,7 +31,6 @@ class TaskScreen extends StatefulWidget {
 }
 
 class _TaskScreenState extends State<TaskScreen> {
-  // Ora salviamo i dati organizzandoli per NOME del sensore
   Map<String, List<DataRecord>> _collectedData = {};
 
   final TextEditingController _questionController = TextEditingController();
@@ -38,13 +40,18 @@ class _TaskScreenState extends State<TaskScreen> {
   Timer? _timer;
   Duration _remainingTime = const Duration(minutes: 30);
 
+  // --- ISTANZA NOTIFICHE LOCALI ---
+  final FlutterLocalNotificationsPlugin _flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
+
   @override
   void initState() {
     super.initState();
+    _initNotifications();
     _initMissionTimer();
     _startLocationStream();
-    _loadExistingRecords(); // Carica i dati dal DB al via!
+    _loadExistingRecords();
   }
+
 
   @override
   void dispose() {
@@ -55,26 +62,80 @@ class _TaskScreenState extends State<TaskScreen> {
   }
 
   // =========================================================================
+  // MOTORE DELLE NOTIFICHE IN BACKGROUND
+  // =========================================================================
+  Future<void> _initNotifications() async {
+    tz.initializeTimeZones();
+
+    const AndroidInitializationSettings initializationSettingsAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const InitializationSettings initializationSettings = InitializationSettings(android: initializationSettingsAndroid);
+
+    // FIX: Ora richiede il parametro nominato "settings:"
+    await _flutterLocalNotificationsPlugin.initialize(settings: initializationSettings);
+
+    await _flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        ?.requestNotificationsPermission();
+
+    await _flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+        ?.requestExactAlarmsPermission();
+  }
+
+  Future<void> _scheduleTimeoutNotification(Duration totalRemainingTime) async {
+    // Calcola il tempo: es. se dura 10 min, suonerà tra 5 min.
+    final notifyDuration = totalRemainingTime - const Duration(minutes: 5);
+
+    if (notifyDuration.inSeconds > 0) {
+      final scheduledDate = tz.TZDateTime.now(tz.local).add(notifyDuration);
+
+      try {
+        await _flutterLocalNotificationsPlugin.zonedSchedule(
+          id: 0,
+          title: 'Scadenza Missione!',
+          body: 'Mancano meno di 5 minuti alla fine del tempo limite. Affrettati!',
+          scheduledDate: scheduledDate,
+          notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'timer_channel',
+              'Timer Missione',
+              channelDescription: 'Avvisi per la scadenza della missione',
+              importance: Importance.max,
+              priority: Priority.high,
+              color: Colors.red,
+            ),
+          ),
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        );
+        debugPrint("Notifica programmata con successo per le ore: $scheduledDate");
+      } catch (e) {
+        debugPrint("Errore blocco Android sui timer esatti: $e");
+      }
+    }
+  }
+
+
+  Future<void> _cancelNotification() async {
+    await _flutterLocalNotificationsPlugin.cancel(id:0);
+  }
+
+  // =========================================================================
   // CARICAMENTO DAL DB LOCALE FLOOR
   // =========================================================================
   Future<void> _loadExistingRecords() async {
-    // 1. Inizializza liste vuote per evitare null
     Map<String, List<DataRecord>> freshData = {};
     for (var sensor in widget.sensors) {
       freshData[sensor.name] = [];
     }
 
-    // 2. Chiediamo al Database i dati per QUESTO Job
     final records = await widget.database.dataRecordDao.findRecordsForJob(widget.job.id);
 
-    // 3. Riempiamo le liste
     for (var record in records) {
       if (freshData.containsKey(record.sensorName)) {
         freshData[record.sensorName]!.add(record);
       }
     }
 
-    // 4. Aggiorniamo la UI
     if (mounted) {
       setState(() {
         _collectedData = freshData;
@@ -97,6 +158,9 @@ class _TaskScreenState extends State<TaskScreen> {
     } else {
       _remainingTime = Duration(minutes: int.tryParse(timeStr) ?? 30);
     }
+
+    // Programma la notifica basandosi sul tempo iniziale
+    _scheduleTimeoutNotification(_remainingTime);
 
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_remainingTime.inSeconds > 0) {
@@ -130,7 +194,7 @@ class _TaskScreenState extends State<TaskScreen> {
     if (items.isEmpty) return true;
 
     DataRecord lastItem = items.last;
-    DateTime lastTime = DateTime.parse(lastItem.timestamp); // Riconverte la stringa in ora!
+    DateTime lastTime = DateTime.parse(lastItem.timestamp);
 
     if (sensor.timeInterval > 0) {
       int elapsedSeconds = DateTime.now().difference(lastTime).inSeconds;
@@ -188,29 +252,23 @@ class _TaskScreenState extends State<TaskScreen> {
     final String timeString = "${now.hour}-${now.minute}-${now.second}";
     final String fakeFileName = "${sensor.name}_$timeString$extension";
 
-    // CREIAMO IL RECORD UFFICIALE
     final newRecord = DataRecord(
-      jobId: widget.job.id, // Collegato al Job!
+      jobId: widget.job.id,
       sensorName: sensor.name,
-      timestamp: now.toIso8601String(), // Salviamo in formato standard stringa
+      timestamp: now.toIso8601String(),
       lat: _currentPosition!.latitude,
       lng: _currentPosition!.longitude,
-      payload: fakeFileName, // Per ora finto nome
+      payload: fakeFileName,
     );
 
-    // Salvataggio nel Database
     await widget.database.dataRecordDao.insertDataRecord(newRecord);
-
-    // Ricarichiamo le liste dal Database per essere certi dello stato!
     await _loadExistingRecords();
 
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Salvato: $fakeFileName'), backgroundColor: Colors.green));
   }
 
   Future<void> _deleteCollectedItem(DataRecord record) async {
-    // Cancellazione dal Database
     await widget.database.dataRecordDao.deleteDataRecord(record);
-    // Ricarichiamo le liste dal DB
     await _loadExistingRecords();
   }
 
@@ -235,7 +293,7 @@ class _TaskScreenState extends State<TaskScreen> {
       ),
     );
     if (shouldExit == true && mounted) {
-      // Se l'utente annulla il lavoro, svuotiamo il DB dai record parziali
+      await _cancelNotification(); // 2. Cancella la notifica se l'utente annulla il lavoro
       await widget.database.dataRecordDao.deleteRecordsForJob(widget.job.id);
       Navigator.of(context).pop();
     }
@@ -285,10 +343,9 @@ class _TaskScreenState extends State<TaskScreen> {
     );
 
     if (confirmSubmit == true) {
-      // TODO: Invio reale al server
-      // Qui leggeremo tutti i dati da widget.database.dataRecordDao.findRecordsForJob(widget.job.id) e li invieremo
       debugPrint("Invio dati...");
-      await widget.database.dataRecordDao.deleteRecordsForJob(widget.job.id); // Pulisce dopo l'invio
+      await _cancelNotification(); // 3. Cancella la notifica se il lavoro viene completato con successo
+      await widget.database.dataRecordDao.deleteRecordsForJob(widget.job.id);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dati inviati con successo!')));
       Navigator.of(context).pop();
     }
@@ -434,7 +491,6 @@ class _TaskScreenState extends State<TaskScreen> {
                                   const Text("Dati acquisiti:", style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
                                   const SizedBox(height: 8),
                                   ...items.map((item) {
-                                    // Riformattiamo l'ora dalla stringa salvata nel DB
                                     DateTime dt = DateTime.parse(item.timestamp);
                                     String ora = "${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}:${dt.second.toString().padLeft(2,'0')}";
 
@@ -448,7 +504,7 @@ class _TaskScreenState extends State<TaskScreen> {
                                       child: ListTile(
                                         dense: true,
                                         leading: Icon(Icons.insert_drive_file, color: Colors.blue[400]),
-                                        title: Text(item.payload, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)), // Usiamo payload per il nome
+                                        title: Text(item.payload, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                                         subtitle: Text("Ore: $ora", style: const TextStyle(fontSize: 12)),
                                         trailing: IconButton(
                                           icon: const Icon(Icons.delete_outline, color: Colors.red),
