@@ -1,11 +1,13 @@
 import 'dart:async';
+import 'dart:io';
+import '../widgets/media_preview_dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
-
+import '../services/sensor_service.dart';
 import '../database/app_database.dart';
 import '../database/entities/campaign.dart';
 import '../database/entities/campaign_sensor.dart';
@@ -31,6 +33,7 @@ class TaskScreen extends StatefulWidget {
 }
 
 class _TaskScreenState extends State<TaskScreen> {
+  final SensorService _sensorService = SensorService();
   Map<String, List<DataRecord>> _collectedData = {};
 
   final TextEditingController _questionController = TextEditingController();
@@ -83,7 +86,7 @@ class _TaskScreenState extends State<TaskScreen> {
   }
 
   Future<void> _scheduleTimeoutNotification(Duration totalRemainingTime) async {
-    // Calcola il tempo: es. se dura 10 min, suonerà tra 5 min.
+    // TEST: Suonerà esattamente 1 minuto dopo l'avvio della missione
     final notifyDuration = totalRemainingTime - const Duration(minutes: 5);
 
     if (notifyDuration.inSeconds > 0) {
@@ -103,11 +106,12 @@ class _TaskScreenState extends State<TaskScreen> {
               importance: Importance.max,
               priority: Priority.high,
               color: Colors.red,
+              icon: '@mipmap/ic_launcher',
             ),
           ),
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         );
-        debugPrint("Notifica programmata con successo per le ore: $scheduledDate");
+        debugPrint("Prenotazione consegnata ad Android per le ore: $scheduledDate");
       } catch (e) {
         debugPrint("Errore blocco Android sui timer esatti: $e");
       }
@@ -236,7 +240,8 @@ class _TaskScreenState extends State<TaskScreen> {
   }
 
   Future<void> _executeTask(CampaignSensor sensor) async {
-    bool hasPermission = await _checkAndRequestPermissions(sensor.name);
+    // 1. Controlla i permessi usando il servizio esterno
+    bool hasPermission = await _sensorService.checkAndRequestPermissions(sensor.name, context);
     if (!hasPermission) return;
 
     if (_currentPosition == null) {
@@ -244,32 +249,80 @@ class _TaskScreenState extends State<TaskScreen> {
       return;
     }
 
-    final now = DateTime.now();
-    final String extension = sensor.name.toLowerCase().contains('photo') ? '.jpg' :
-    sensor.name.toLowerCase().contains('audio') ? '.mp3' :
-    sensor.name.toLowerCase().contains('video') ? '.mp4' : '.csv';
+    String? savedFilePath;
+    String sensorType = sensor.name.toLowerCase();
 
-    final String timeString = "${now.hour}-${now.minute}-${now.second}";
-    final String fakeFileName = "${sensor.name}_$timeString$extension";
+    try {
+      // 2. Chiediamo al servizio di fare l'acquisizione in base al nome
+      if (sensorType.contains('photo')) {
+        savedFilePath = await _sensorService.capturePhoto();
+      } else if (sensorType.contains('video')) {
+        savedFilePath = await _sensorService.captureVideo();
+      } else if (sensorType.contains('audio')) {
+        savedFilePath = await _sensorService.captureAudioDialog(context);
+      } else {
+        savedFilePath = await _sensorService.captureHardwareSensor(sensorType, context);
+      }
 
-    final newRecord = DataRecord(
-      jobId: widget.job.id,
-      sensorName: sensor.name,
-      timestamp: now.toIso8601String(),
-      lat: _currentPosition!.latitude,
-      lng: _currentPosition!.longitude,
-      payload: fakeFileName,
-    );
+      // 3. Se il file è stato salvato, lo scriviamo nel DB Floor!
+      if (savedFilePath != null) {
+        final newRecord = DataRecord(
+          jobId: widget.job.id,
+          sensorName: sensor.name,
+          timestamp: DateTime.now().toIso8601String(),
+          lat: _currentPosition!.latitude,
+          lng: _currentPosition!.longitude,
+          payload: savedFilePath,
+        );
 
-    await widget.database.dataRecordDao.insertDataRecord(newRecord);
-    await _loadExistingRecords();
+        await widget.database.dataRecordDao.insertDataRecord(newRecord);
+        await _loadExistingRecords();
 
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Salvato: $fakeFileName'), backgroundColor: Colors.green));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dato acquisito con successo!'), backgroundColor: Colors.green));
+        }
+      }
+    } catch (e) {
+      debugPrint("Errore durante l'acquisizione: $e");
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Errore: $e'), backgroundColor: Colors.red));
+      }
+    }
   }
 
   Future<void> _deleteCollectedItem(DataRecord record) async {
+    try {
+      final file = File(record.payload);
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (e) {
+      debugPrint("Errore eliminazione file fisico: $e");
+    }
+
     await widget.database.dataRecordDao.deleteDataRecord(record);
     await _loadExistingRecords();
+  }
+// Apre il popup corretto in base all'estensione del file
+  void _openPreview(String filePath) {
+    final path = filePath.toLowerCase();
+
+    if (path.endsWith('.jpg') || path.endsWith('.png')) {
+      showDialog(context: context, builder: (_) => Dialog(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Image.file(File(filePath)),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Chiudi"))
+        ]),
+      ));
+    } else if (path.endsWith('.mp4')) {
+      showDialog(context: context, builder: (_) => VideoPlayerDialog(file: File(filePath)));
+    } else if (path.endsWith('.m4a') || path.endsWith('.mp3')) {
+      showDialog(context: context, builder: (_) => AudioPlayerDialog(file: File(filePath)));
+    } else if (path.endsWith('.csv')) {
+      showDialog(context: context, builder: (_) => CsvViewerDialog(file: File(filePath)));
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Anteprima non disponibile per questo file.')));
+    }
   }
 
   // =========================================================================
