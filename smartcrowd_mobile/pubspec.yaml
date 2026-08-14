@@ -49,6 +49,8 @@ dependencies:
   sensors_plus: ^7.1.0
   video_player: ^2.14.0
   audioplayers: ^6.8.1
+  light: ^5.0.0
+  motion_sensors: ^0.1.0
 
 dev_dependencies:
   flutter_test:
