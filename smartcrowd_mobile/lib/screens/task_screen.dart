@@ -52,7 +52,11 @@ class _TaskScreenState extends State<TaskScreen> {
     _initNotifications();
     _initMissionTimer();
     _startLocationStream();
-    _loadExistingRecords();
+
+    // Chiamiamo il netturbino. Quando ha finito (.then), carichiamo i dati!
+    _cleanOrphanData().then((_) {
+      _loadExistingRecords();
+    });
   }
 
 
@@ -122,7 +126,29 @@ class _TaskScreenState extends State<TaskScreen> {
   Future<void> _cancelNotification() async {
     await _flutterLocalNotificationsPlugin.cancel(id:0);
   }
+  Future<void> _cleanOrphanData() async {
+    // 1. Cerca se ci sono dati vecchi di questa missione nel database
+    final oldRecords = await widget.database.dataRecordDao.findRecordsForJob(widget.job.id);
 
+    if (oldRecords.isNotEmpty) {
+      debugPrint("Trovati vecchi dati. Pulizia memoria in corso...");
+
+      // 2. Distrugge i file fisici (.jpg, .mp4, .csv) dalla memoria del telefono
+      for (var record in oldRecords) {
+        try {
+          final file = File(record.payload);
+          if (await file.exists()) {
+            await file.delete();
+          }
+        } catch (e) {
+          debugPrint("Errore eliminazione file fisico: $e");
+        }
+      }
+
+      // 3. Cancella i record dal Database Floor
+      await widget.database.dataRecordDao.deleteRecordsForJob(widget.job.id);
+    }
+  }
   // =========================================================================
   // CARICAMENTO DAL DB LOCALE FLOOR
   // =========================================================================
@@ -559,6 +585,7 @@ class _TaskScreenState extends State<TaskScreen> {
                                         leading: Icon(Icons.insert_drive_file, color: Colors.blue[400]),
                                         title: Text(item.payload, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                                         subtitle: Text("Ore: $ora", style: const TextStyle(fontSize: 12)),
+                                        onTap: () => _openPreview(item.payload),
                                         trailing: IconButton(
                                           icon: const Icon(Icons.delete_outline, color: Colors.red),
                                           onPressed: () => _deleteCollectedItem(item),
