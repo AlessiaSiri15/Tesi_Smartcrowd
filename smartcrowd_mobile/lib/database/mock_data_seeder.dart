@@ -32,6 +32,7 @@ class MockDataSeeder {
 
     // 3. Creiamo i Sensori Mock richiesti
     final mockSensors = [
+      // --- MULTIMEDIA ---
       CampaignSensor(
         campaignId: mockCampaign.id,
         name: "Photo",
@@ -50,11 +51,81 @@ class MockDataSeeder {
       ),
       CampaignSensor(
         campaignId: mockCampaign.id,
-        name: "Accelerometer",
+        name: "Video",
         maxReadings: 1,
         timeInterval: 0,
         spaceInterval: 0,
-        instruction: "Registra il sensore",
+        instruction: "Registra un breve video dell'area circostante.",
+      ),
+
+      // --- SENSORI INERZIALI BASE ---
+      CampaignSensor(
+        campaignId: mockCampaign.id,
+        name: "Accelerometer",
+        maxReadings: 2,
+        timeInterval: 10,
+        spaceInterval: 0,
+        instruction: "Registra l'accelerometro per misurare le forze (inclusa la gravità).",
+      ),
+      CampaignSensor(
+        campaignId: mockCampaign.id,
+        name: "Gyroscope",
+        maxReadings: 1,
+        timeInterval: 0,
+        spaceInterval: 0,
+        instruction: "Registra il giroscopio per misurare la rotazione del dispositivo.",
+      ),
+      CampaignSensor(
+        campaignId: mockCampaign.id,
+        name: "Magnetometer",
+        maxReadings: 1,
+        timeInterval: 0,
+        spaceInterval: 0,
+        instruction: "Registra il campo magnetico terrestre.",
+      ),
+
+      // --- SENSORI AMBIENTALI ---
+      CampaignSensor(
+        campaignId: mockCampaign.id,
+        name: "AmbientLightSensor",
+        maxReadings: 1,
+        timeInterval: 0,
+        spaceInterval: 0,
+        instruction: "Registra il livello di luminosità dell'ambiente (in Lux).",
+      ),
+
+      // --- SENSORI AVANZATI (DERIVATI) ---
+      CampaignSensor(
+        campaignId: mockCampaign.id,
+        name: "GravitySensor",
+        maxReadings: 1,
+        timeInterval: 0,
+        spaceInterval: 0,
+        instruction: "Registra il vettore della forza di gravità terrestre.",
+      ),
+      CampaignSensor(
+        campaignId: mockCampaign.id,
+        name: "LinearAccelerationSensor",
+        maxReadings: 1,
+        timeInterval: 0,
+        spaceInterval: 0,
+        instruction: "Registra l'accelerazione del telefono escludendo la gravità.",
+      ),
+      CampaignSensor(
+        campaignId: mockCampaign.id,
+        name: "RelativeOrientationSensor",
+        maxReadings: 2,
+        timeInterval: 10,
+        spaceInterval: 0,
+        instruction: "Registra l'orientamento relativo (Beccheggio, Rollio, Imbardata).",
+      ),
+      CampaignSensor(
+        campaignId: mockCampaign.id,
+        name: "AbsoluteOrientationSensor",
+        maxReadings: 1,
+        timeInterval: 0,
+        spaceInterval: 0,
+        instruction: "Registra l'orientamento assoluto rispetto al Nord Magnetico.",
       ),
     ];
     await database.campaignDao.insertCampaignSensors(mockSensors);

@@ -344,8 +344,29 @@ class _TaskScreenState extends State<TaskScreen> {
       showDialog(context: context, builder: (_) => VideoPlayerDialog(file: File(filePath)));
     } else if (path.endsWith('.m4a') || path.endsWith('.mp3')) {
       showDialog(context: context, builder: (_) => AudioPlayerDialog(file: File(filePath)));
-    } else if (path.endsWith('.csv')) {
-      showDialog(context: context, builder: (_) => CsvViewerDialog(file: File(filePath)));
+
+      // ECCO LA PARTE NUOVA PER I JSON!
+    } else if (path.endsWith('.json')) {
+      showDialog(context: context, builder: (_) => Dialog(
+        child: Padding(
+          padding: const EdgeInsets.all(20.0),
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text("Dato Acquisito", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.blue)),
+                const Divider(),
+                const SizedBox(height: 10),
+                // Legge e mostra il testo del file JSON
+                Text(File(filePath).readAsStringSync(), style: const TextStyle(fontFamily: 'monospace', fontSize: 14)),
+                const SizedBox(height: 20),
+                Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(onPressed: () => Navigator.pop(context), child: const Text("CHIUDI"))
+                )
+              ]),
+        ),
+      ));
     } else {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Anteprima non disponibile per questo file.')));
     }

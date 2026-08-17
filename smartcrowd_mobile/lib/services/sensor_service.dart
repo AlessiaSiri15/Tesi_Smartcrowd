@@ -7,7 +7,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:light/light.dart';
-import 'package:motion_sensors/motion_sensors.dart';
+import 'package:dchs_motion_sensors/dchs_motion_sensors.dart';
+import 'dart:convert';
 
 class SensorService {
 
@@ -122,95 +123,94 @@ class SensorService {
   }
 
   // =========================================================================
-  // LETTURA DI UN SINGOLO VALORE PER QUALSIASI SENSORE INERZIALE/AMBIENTALE
+  // LETTURA DI UN SINGOLO VALORE PER SENSORE (FORMATO JSON)
   // =========================================================================
   Future<String?> captureHardwareSensor(String sensorType, BuildContext context) async {
     ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Lettura sensore in corso...'))
     );
 
-    List<String> dataLines = [];
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
-
-    // Convertiamo in minuscolo per non avere problemi con maiuscole/minuscole dal server
+    // Mappa che conterrà i dati esatti richiesti dal backend
+    Map<String, dynamic>? payload;
     final name = sensorType.toLowerCase().trim();
 
     try {
       // 1. ACCELEROMETRO
       if (name == 'accelerometer') {
         final event = await accelerometerEventStream().first;
-        dataLines = ["timestamp,x,y,z", "$timestamp,${event.x},${event.y},${event.z}"];
+        payload = { "x": event.x, "y": event.y, "z": event.z };
       }
       // 2. GIROSCOPIO
       else if (name == 'gyroscope') {
         final event = await gyroscopeEventStream().first;
-        dataLines = ["timestamp,x,y,z", "$timestamp,${event.x},${event.y},${event.z}"];
+        payload = { "x": event.x, "y": event.y, "z": event.z };
       }
       // 3. MAGNETOMETRO
       else if (name == 'magnetometer') {
         final event = await magnetometerEventStream().first;
-        dataLines = ["timestamp,x,y,z", "$timestamp,${event.x},${event.y},${event.z}"];
+        payload = { "x": event.x, "y": event.y, "z": event.z };
       }
-      // 4. LUCE AMBIENTALE
+      // 4. LUCE AMBIENTALE (Il backend si aspetta { lux: numero })
       else if (name == 'ambientlightsensor') {
         Light light = Light();
         final luxValue = await light.lightSensorStream.first;
-        dataLines = ["timestamp,lux", "$timestamp,$luxValue"];
+        payload = { "lux": luxValue };
       }
-      // 5. ACCELERAZIONE LINEARE (accelerometro SENZA la gravità)
+      // 5. ACCELERAZIONE LINEARE
       else if (name == 'linearaccelerationsensor') {
-        // Su Flutter si chiama "UserAccelerometer"
         final event = await userAccelerometerEventStream().first;
-        dataLines = ["timestamp,x,y,z", "$timestamp,${event.x},${event.y},${event.z}"];
+        payload = { "x": event.x, "y": event.y, "z": event.z };
       }
-      // 6. GRAVITÀ (Accelerazione totale - Accelerazione lineare)
+      // 6. GRAVITÀ
       else if (name == 'gravitysensor') {
         final acc = await accelerometerEventStream().first;
         final userAcc = await userAccelerometerEventStream().first;
-
-        final gravityX = acc.x - userAcc.x;
-        final gravityY = acc.y - userAcc.y;
-        final gravityZ = acc.z - userAcc.z;
-
-        dataLines = ["timestamp,x,y,z", "$timestamp,$gravityX,$gravityY,$gravityZ"];
+        payload = {
+          "x": acc.x - userAcc.x,
+          "y": acc.y - userAcc.y,
+          "z": acc.z - userAcc.z
+        };
       }
-      // 7. ORIENTAMENTO RELATIVO (Beccheggio, Rollio, Imbardata)
-      else if (name == 'relativeorientationsensor') {
-        final event = await motionSensors.orientation.first;
-        dataLines = ["timestamp,yaw,pitch,roll", "$timestamp,${event.yaw},${event.pitch},${event.roll}"];
-      }
-      // 8. ORIENTAMENTO ASSOLUTO (Rispetto al Nord Magnetico)
-      else if (name == 'absoluteorientationsensor') {
-        final event = await motionSensors.absoluteOrientation.first;
-        dataLines = ["timestamp,yaw,pitch,roll", "$timestamp,${event.yaw},${event.pitch},${event.roll}"];
+      // 7. & 8. ORIENTAMENTO (Il backend si aspetta { quaternion: [...] })
+      else if (name == 'relativeorientationsensor' || name == 'absoluteorientationsensor') {
+
+        if (name == 'absoluteorientationsensor') {
+          final event = await motionSensors.absoluteOrientation.first;
+          payload = {
+            "quaternion": [event.yaw, event.pitch, event.roll]
+          };
+        } else {
+          final event = await motionSensors.orientation.first;
+          payload = {
+            "quaternion": [event.yaw, event.pitch, event.roll]
+          };
+        }
+
       }
 
-      // SALVATAGGIO DEL FILE CSV (Se il sensore è stato riconosciuto)
-      if (dataLines.isNotEmpty) {
-        final securePath = await getSecureFilePath('csv');
+      // SALVATAGGIO DEL FILE (Ora come .json!)
+      if (payload != null) {
+        final securePath = await getSecureFilePath('json'); // <-- Ho cambiato in json
         final file = File(securePath);
-        await file.writeAsString(dataLines.join('\n'));
+
+        // Trasforma la Mappa Dart in una stringa JSON perfetta e la salva
+        await file.writeAsString(jsonEncode(payload));
+
         return securePath;
       } else {
-        // SE IL SERVER INVIA UN NOME STRANO CHE NON È NELLA LISTA!
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                  content: Text('Sensore "$sensorType" non riconosciuto dall\'app!'),
-                  backgroundColor: Colors.orange
-              )
+              SnackBar(content: Text('Sensore "$sensorType" non riconosciuto!'), backgroundColor: Colors.orange)
           );
         }
       }
     } catch (e) {
-      debugPrint("Errore durante la lettura del sensore fisico: $e");
+      debugPrint("Errore sensore: $e");
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Errore sensore: $e'), backgroundColor: Colors.red)
-        );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Errore: $e'), backgroundColor: Colors.red));
       }
     }
 
-    return null; // Ritorna null in caso di fallimento o nome errato
+    return null;
   }
 }
