@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:smartcrowd_mobile/screens/welcome_screen.dart';
+
 import '../widgets/media_preview_dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
@@ -13,7 +15,7 @@ import '../database/entities/campaign.dart';
 import '../database/entities/campaign_sensor.dart';
 import '../database/entities/job.dart';
 import '../database/entities/data_record.dart';
-
+import '../services/api_service.dart';
 class TaskScreen extends StatefulWidget {
   final AppDatabase database;
   final Job job;
@@ -421,8 +423,114 @@ class _TaskScreenState extends State<TaskScreen> {
       ),
     );
   }
-
+// =========================================================================
+  // GESTIONE UI PER L'INVIO DEI DATI (Usa ApiService)
+  // =========================================================================
   Future<void> _submitData() async {
+    int totalCollected = _collectedData.values.fold(0, (sum, list) => sum + list.length);
+
+    // 1. Controlla se c'è effettivamente qualcosa da inviare
+    if (totalCollected == 0 && (widget.campaign.question == null || _questionController.text.isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nessun dato raccolto da inviare!'))
+      );
+      return;
+    }
+
+    // 2. Chiedi conferma all'utente
+    bool? confirmSubmit = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Inviare i dati?'),
+        content: Text('Hai completato $totalCollected task.\nVuoi concludere e inviare la missione al server?'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('ANNULLA')
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.blue[700],
+                foregroundColor: Colors.white
+            ),
+            child: const Text('CONFERMA E INVIA'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmSubmit != true) return;
+
+    /// 3. Mostra la schermata di caricamento (bloccando l'interazione)
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(
+        child: Card(
+          child: Padding(
+            padding: EdgeInsets.all(20.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 16),
+                Text("Invio dati al server in corso..."),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    try {
+      // 🚀 4. CHIAMA IL NOSTRO SERVIZIO DI RETE!
+      // (Qui deleghiamo tutto il lavoro sporco ad api_service.dart)
+      await ApiService.submitMission(
+        jobId: widget.job.id.toString(), // Assicurati che l'id del job si chiami così nel tuo modello Job
+        collectedData: _collectedData,
+        answer: _questionController.text,
+      );
+
+      // Se il codice arriva qui, l'invio è andato a buon fine!
+      if (!mounted) return;
+      Navigator.of(context).pop(); // Chiude il popup di caricamento
+
+      await _cancelNotification();
+      await _cleanOrphanData(); // Puliamo la memoria del telefono dai file temporanei
+
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Missione completata con successo! 🚀'),
+              backgroundColor: Colors.green
+          )
+      );
+
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+          // ⚠️ ATTENZIONE: Inserisci qui il nome esatto della tua classe iniziale
+          // (es. WelcomeScreen, HomeScreen, ecc.)
+          builder: (context) => WelcomeScreen(database: widget.database),
+        ),
+            (Route<dynamic> route) => false, // Questo comando distrugge tutte le schermate precedenti!
+      );
+
+    } catch (e) {
+      // 5. In caso di errore (es. server spento, o errore 500)
+      if (mounted) {
+        Navigator.of(context).pop(); // Chiude il popup di caricamento
+        debugPrint("Errore durante l'invio: $e");
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+                content: Text('Errore: $e'),
+                backgroundColor: Colors.red
+            )
+        );
+      }
+    }
+  }
+ /* Future<void> _submitData() async {
     int totalCollected = _collectedData.values.fold(0, (sum, list) => sum + list.length);
 
     bool? confirmSubmit = await showDialog<bool>(
@@ -449,7 +557,7 @@ class _TaskScreenState extends State<TaskScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dati inviati con successo!')));
       Navigator.of(context).pop();
     }
-  }
+  }*/
 
   // =========================================================================
   // WIDGET BUILDER
