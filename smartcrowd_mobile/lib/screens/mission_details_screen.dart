@@ -11,16 +11,18 @@ class MissionDetailsScreen extends StatefulWidget {
   final String campaignId;
   final String workerId;
   final String slotId;
+  final String jobId;
 
   const MissionDetailsScreen({
     Key? key,
     required this.campaignId,
     required this.workerId,
     required this.slotId,
+    required this.jobId,
   }) : super(key: key);
 
   @override
-  State<MissionDetailsScreen> createState() => _MissionDetailsScreenState();
+  State createState() => _MissionDetailsScreenState();
 }
 
 class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
@@ -48,7 +50,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
   Future<void> _loadMissionDataFromBackend() async {
     try {
       final url = Uri.parse(
-          'https://10.0.2.2:5000/worker/getCampaignForJob?campaignId=${widget.campaignId}&slotId=${widget.slotId}&workerId=${widget.workerId}'
+          'https://10.0.2.2:5000/worker/campaign/getCampaignForJob?campaignId=${widget.campaignId}&slotId=${widget.slotId}&workerId=${widget.workerId}&jobId=${widget.jobId}'
       );
 
       final response = await http.get(url);
@@ -56,47 +58,58 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
 
-        // Adattiamo la lettura in base alla struttura restituita dal backend Express
+        final campaign = data['campaign'];
+        List<dynamic> sensorsList = campaign != null ? (campaign['sensors'] ?? []) : [];
+
         setState(() {
-          _campaignData = data['campaign'] ?? data; // Gestisce sia se è avvolto in 'campaign' sia se è diretto
-          _jobData = data['job'];
-          _sensors = data['sensors'] ?? [];
-
-          // Estrazione coordinate GeoJSON se presenti nella campagna
-          if (_campaignData != null && _campaignData!['geojson'] != null) {
-            try {
-              final geoData = jsonDecode(_campaignData!['geojson']);
-              List<LatLng> extractedPoints = [];
-
-              if (geoData['type'] == 'MultiPoint') {
-                final List coordinates = geoData['coordinates'];
-                for (var coord in coordinates) {
-                  extractedPoints.add(LatLng(coord[1], coord[0]));
-                }
-              } else if (geoData['type'] == 'Polygon') {
-                final List rings = geoData['coordinates'];
-                if (rings.isNotEmpty) {
-                  final List exteriorRing = rings[0];
-                  for (var coord in exteriorRing) {
-                    extractedPoints.add(LatLng(coord[1], coord[0]));
-                  }
-                }
-              }
-              _targetPoints = extractedPoints;
-            } catch (e) {
-              debugPrint("Errore parsing GeoJSON: $e");
-            }
-          }
-
+          _campaignData = campaign;
+          _jobData = data;
+          _sensors = sensorsList;
           _isLoading = false;
         });
+
+        _parseGeoJson();
       } else {
-        debugPrint("Errore dal server: ${response.statusCode}");
+        debugPrint("Errore dal server: ${response.statusCode} - ${response.body}");
         setState(() => _isLoading = false);
       }
     } catch (e) {
       debugPrint("Errore di rete durante il carico della missione: $e");
       setState(() => _isLoading = false);
+    }
+  }
+
+  // Estrazione GeoJSON sicura e tipizzata
+  void _parseGeoJson() {
+    if (_campaignData != null && _campaignData!['geojson'] != null) {
+      try {
+        final dynamic rawGeo = _campaignData!['geojson'];
+        final Map<String, dynamic> geoData = rawGeo is String ? jsonDecode(rawGeo) : rawGeo;
+
+        List<LatLng> extractedPoints = [];
+
+        if (geoData['type'] == 'MultiPoint') {
+          final List coordinates = geoData['coordinates'];
+          for (var coord in coordinates) {
+            extractedPoints.add(LatLng((coord[1] as num).toDouble(), (coord[0] as num).toDouble()));
+          }
+        } else if (geoData['type'] == 'Polygon') {
+          final List rings = geoData['coordinates'];
+          if (rings.isNotEmpty) {
+            final List exteriorRing = rings[0];
+            for (var coord in exteriorRing) {
+              extractedPoints.add(LatLng((coord[1] as num).toDouble(), (coord[0] as num).toDouble()));
+            }
+          }
+        }
+
+        setState(() {
+          // Forziamo esplicitamente il cast a List<LatLng> per evitare qualsiasi errore del compilatore
+          _targetPoints = extractedPoints.cast<LatLng>();
+        });
+      } catch (e) {
+        debugPrint("Errore parsing GeoJSON: $e");
+      }
     }
   }
 
@@ -136,7 +149,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
     }
   }
 
-  bool _isPointInsidePolygon(LatLng point, List<LatLng> polygon) {
+  bool _isPointInsidePolygon(LatLng point, List polygon) {
     if (polygon.isEmpty) return false;
 
     int intersectCount = 0;
