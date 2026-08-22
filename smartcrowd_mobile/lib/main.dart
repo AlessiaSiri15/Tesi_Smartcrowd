@@ -1,48 +1,44 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
-
-// Importa il database e il seeder
-import 'database/app_database.dart';
-import 'database/mock_data_seeder.dart';
-
-// Importa la schermata che abbiamo appena creato
 import 'screens/welcome_screen.dart';
 
+// Classe per bypassare i controlli SSL in ambiente di sviluppo locale
+class MyHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    return super.createHttpClient(context)
+      ..badCertificateCallback =
+          (X509Certificate cert, String host, int port) => true;
+  }
+}
+
 void main() async {
-  // 1. Obbligatorio per far comunicare Flutter con SQLite prima di avviare l'app
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 2. Inizializza il database locale tramite Floor
-  final database = await $FloorAppDatabase.databaseBuilder('smartcrowd_worker.db').build();
+  // Applica l'override globale per permettere chiamate HTTPS verso localhost/mkcert
+  HttpOverrides.global = MyHttpOverrides();
 
-  // 3. Esegue il seeder (se la campagna esiste già, salterà l'inserimento)
-  //await MockDataSeeder.seedDatabase(database);
-
-  // 4. Avvia l'interfaccia grafica passandole il database pronto all'uso
-  runApp(SmartCrowdApp(database: database));
+  runApp(const SmartCrowdApp());
 }
 
 class SmartCrowdApp extends StatelessWidget {
-  final AppDatabase database;
-
-  const SmartCrowdApp({Key? key, required this.database}) : super(key: key);
+  const SmartCrowdApp({Key? key}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'SmartCrowd Worker',
-      debugShowCheckedModeBanner: false, // Rimuove la striscia "DEBUG" in alto a destra
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
         primarySwatch: Colors.blue,
-        // Imposta uno stile di default per i bottoni in tutta l'app
         elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.blueAccent, // Colore del tasto
-            foregroundColor: Colors.white, // Colore del testo/icona
+            backgroundColor: Colors.blueAccent,
+            foregroundColor: Colors.white,
           ),
         ),
       ),
-      // Mostra la WelcomeScreen all'avvio
-      home: WelcomeScreen(database: database),
+      home: const WelcomeScreen(),
     );
   }
 }

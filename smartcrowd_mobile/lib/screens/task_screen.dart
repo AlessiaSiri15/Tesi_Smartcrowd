@@ -1,32 +1,30 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:smartcrowd_mobile/screens/welcome_screen.dart';
-
-import '../widgets/media_preview_dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+
+import '../widgets/media_preview_dialogs.dart';
 import '../services/sensor_service.dart';
-import '../database/app_database.dart';
-import '../database/entities/campaign.dart';
-import '../database/entities/campaign_sensor.dart';
-import '../database/entities/job.dart';
-import '../database/entities/data_record.dart';
 import '../services/api_service.dart';
+import 'welcome_screen.dart';
+
 class TaskScreen extends StatefulWidget {
-  final AppDatabase database;
-  final Job job;
-  final Campaign campaign;
-  final List<CampaignSensor> sensors;
+  final String campaignId;
+  final String workerId;
+  final String slotId;
+  final Map<String, dynamic> campaignData;
+  final List<dynamic> sensors;
 
   const TaskScreen({
     Key? key,
-    required this.database,
-    required this.job,
-    required this.campaign,
+    required this.campaignId,
+    required this.workerId,
+    required this.slotId,
+    required this.campaignData,
     required this.sensors,
   }) : super(key: key);
 
@@ -36,7 +34,9 @@ class TaskScreen extends StatefulWidget {
 
 class _TaskScreenState extends State<TaskScreen> {
   final SensorService _sensorService = SensorService();
-  Map<String, List<DataRecord>> _collectedData = {};
+
+  // Per i dati raccolti localmente prima dell'invio finale
+  Map<String, List<Map<String, dynamic>>> _collectedData = {};
 
   final TextEditingController _questionController = TextEditingController();
   Position? _currentPosition;
@@ -45,22 +45,23 @@ class _TaskScreenState extends State<TaskScreen> {
   Timer? _timer;
   Duration _remainingTime = const Duration(minutes: 30);
 
-  // --- ISTANZA NOTIFICHE LOCALI ---
   final FlutterLocalNotificationsPlugin _flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
 
   @override
   void initState() {
     super.initState();
+    _initCollectedDataStructure();
     _initNotifications();
     _initMissionTimer();
     _startLocationStream();
-
-    // Chiamiamo il netturbino. Quando ha finito (.then), carichiamo i dati!
-    _cleanOrphanData().then((_) {
-      _loadExistingRecords();
-    });
   }
 
+  void _initCollectedDataStructure() {
+    for (var sensor in widget.sensors) {
+      final name = sensor['name'] ?? 'sensor';
+      _collectedData[name] = [];
+    }
+  }
 
   @override
   void dispose() {
@@ -70,16 +71,12 @@ class _TaskScreenState extends State<TaskScreen> {
     super.dispose();
   }
 
-  // =========================================================================
-  // MOTORE DELLE NOTIFICHE IN BACKGROUND
-  // =========================================================================
   Future<void> _initNotifications() async {
     tz.initializeTimeZones();
 
     const AndroidInitializationSettings initializationSettingsAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
     const InitializationSettings initializationSettings = InitializationSettings(android: initializationSettingsAndroid);
 
-    // FIX: Ora richiede il parametro nominato "settings:"
     await _flutterLocalNotificationsPlugin.initialize(settings: initializationSettings);
 
     await _flutterLocalNotificationsPlugin
@@ -92,7 +89,6 @@ class _TaskScreenState extends State<TaskScreen> {
   }
 
   Future<void> _scheduleTimeoutNotification(Duration totalRemainingTime) async {
-    // TEST: Suonerà esattamente 1 minuto dopo l'avvio della missione
     final notifyDuration = totalRemainingTime - const Duration(minutes: 5);
 
     if (notifyDuration.inSeconds > 0) {
@@ -117,69 +113,19 @@ class _TaskScreenState extends State<TaskScreen> {
           ),
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         );
-        debugPrint("Prenotazione consegnata ad Android per le ore: $scheduledDate");
       } catch (e) {
-        debugPrint("Errore blocco Android sui timer esatti: $e");
+        debugPrint("Errore notifiche: $e");
       }
     }
   }
-
 
   Future<void> _cancelNotification() async {
-    await _flutterLocalNotificationsPlugin.cancel(id:0);
-  }
-  Future<void> _cleanOrphanData() async {
-    // 1. Cerca se ci sono dati vecchi di questa missione nel database
-    final oldRecords = await widget.database.dataRecordDao.findRecordsForJob(widget.job.id);
-
-    if (oldRecords.isNotEmpty) {
-      debugPrint("Trovati vecchi dati. Pulizia memoria in corso...");
-
-      // 2. Distrugge i file fisici (.jpg, .mp4, .csv) dalla memoria del telefono
-      for (var record in oldRecords) {
-        try {
-          final file = File(record.payload);
-          if (await file.exists()) {
-            await file.delete();
-          }
-        } catch (e) {
-          debugPrint("Errore eliminazione file fisico: $e");
-        }
-      }
-
-      // 3. Cancella i record dal Database Floor
-      await widget.database.dataRecordDao.deleteRecordsForJob(widget.job.id);
-    }
-  }
-  // =========================================================================
-  // CARICAMENTO DAL DB LOCALE FLOOR
-  // =========================================================================
-  Future<void> _loadExistingRecords() async {
-    Map<String, List<DataRecord>> freshData = {};
-    for (var sensor in widget.sensors) {
-      freshData[sensor.name] = [];
-    }
-
-    final records = await widget.database.dataRecordDao.findRecordsForJob(widget.job.id);
-
-    for (var record in records) {
-      if (freshData.containsKey(record.sensorName)) {
-        freshData[record.sensorName]!.add(record);
-      }
-    }
-
-    if (mounted) {
-      setState(() {
-        _collectedData = freshData;
-      });
-    }
+    await _flutterLocalNotificationsPlugin.cancel(id: 0);
   }
 
-  // =========================================================================
-  // MOTORE DEL TEMPO E SPAZIO
-  // =========================================================================
   void _initMissionTimer() {
-    String timeStr = widget.campaign.timeToComplete;
+    // Leggiamo il tempo dal JSON o usiamo 30 minuti di default
+    String timeStr = widget.campaignData['timeToComplete'] ?? '30';
     if (timeStr.contains(':')) {
       List<String> parts = timeStr.split(':');
       if (parts.length == 3) {
@@ -191,7 +137,6 @@ class _TaskScreenState extends State<TaskScreen> {
       _remainingTime = Duration(minutes: int.tryParse(timeStr) ?? 30);
     }
 
-    // Programma la notifica basandosi sul tempo iniziale
     _scheduleTimeoutNotification(_remainingTime);
 
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -221,55 +166,36 @@ class _TaskScreenState extends State<TaskScreen> {
     });
   }
 
-  bool _isSensorReady(CampaignSensor sensor) {
-    List<DataRecord> items = _collectedData[sensor.name] ?? [];
+  bool _isSensorReady(Map<String, dynamic> sensor) {
+    final name = sensor['name'] ?? '';
+    final timeInterval = sensor['timeInterval'] ?? 0;
+    final spaceInterval = sensor['spaceInterval'] ?? 0;
+
+    List<Map<String, dynamic>> items = _collectedData[name] ?? [];
     if (items.isEmpty) return true;
 
-    DataRecord lastItem = items.last;
-    DateTime lastTime = DateTime.parse(lastItem.timestamp);
+    Map<String, dynamic> lastItem = items.last;
+    DateTime lastTime = DateTime.parse(lastItem['timestamp']);
 
-    if (sensor.timeInterval > 0) {
+    if (timeInterval > 0) {
       int elapsedSeconds = DateTime.now().difference(lastTime).inSeconds;
-      if (elapsedSeconds < sensor.timeInterval) return false;
+      if (elapsedSeconds < timeInterval) return false;
     }
 
-    if (_currentPosition != null && sensor.spaceInterval > 0 && lastItem.lat != null && lastItem.lng != null) {
+    if (_currentPosition != null && spaceInterval > 0 && lastItem['lat'] != null && lastItem['lng'] != null) {
       double distance = Geolocator.distanceBetween(
-        lastItem.lat!, lastItem.lng!,
+        lastItem['lat'], lastItem['lng'],
         _currentPosition!.latitude, _currentPosition!.longitude,
       );
-      if (distance < sensor.spaceInterval) return false;
+      if (distance < spaceInterval) return false;
     }
 
     return true;
   }
 
-  // =========================================================================
-  // SALVATAGGIO E CANCELLAZIONE REALE NEL DATABASE
-  // =========================================================================
-  Future<bool> _checkAndRequestPermissions(String sensorName) async {
-    String name = sensorName.toLowerCase();
-    bool isGranted = true;
-
-    if (name.contains('photo')) {
-      isGranted = await Permission.camera.request().isGranted;
-    } else if (name.contains('video')) {
-      bool cam = await Permission.camera.request().isGranted;
-      bool mic = await Permission.microphone.request().isGranted;
-      isGranted = cam && mic;
-    } else if (name.contains('audio')) {
-      isGranted = await Permission.microphone.request().isGranted;
-    }
-
-    if (!isGranted && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Permesso negato!'), backgroundColor: Colors.red));
-    }
-    return isGranted;
-  }
-
-  Future<void> _executeTask(CampaignSensor sensor) async {
-    // 1. Controlla i permessi usando il servizio esterno
-    bool hasPermission = await _sensorService.checkAndRequestPermissions(sensor.name, context);
+  Future<void> _executeTask(Map<String, dynamic> sensor) async {
+    String name = sensor['name'] ?? '';
+    bool hasPermission = await _sensorService.checkAndRequestPermissions(name, context);
     if (!hasPermission) return;
 
     if (_currentPosition == null) {
@@ -278,10 +204,9 @@ class _TaskScreenState extends State<TaskScreen> {
     }
 
     String? savedFilePath;
-    String sensorType = sensor.name.toLowerCase();
+    String sensorType = name.toLowerCase();
 
     try {
-      // 2. Chiediamo al servizio di fare l'acquisizione in base al nome
       if (sensorType.contains('photo')) {
         savedFilePath = await _sensorService.capturePhoto();
       } else if (sensorType.contains('video')) {
@@ -292,19 +217,18 @@ class _TaskScreenState extends State<TaskScreen> {
         savedFilePath = await _sensorService.captureHardwareSensor(sensorType, context);
       }
 
-      // 3. Se il file è stato salvato, lo scriviamo nel DB Floor!
       if (savedFilePath != null) {
-        final newRecord = DataRecord(
-          jobId: widget.job.id,
-          sensorName: sensor.name,
-          timestamp: DateTime.now().toIso8601String(),
-          lat: _currentPosition!.latitude,
-          lng: _currentPosition!.longitude,
-          payload: savedFilePath,
-        );
+        final newRecord = {
+          'sensorName': name,
+          'timestamp': DateTime.now().toIso8601String(),
+          'lat': _currentPosition!.latitude,
+          'lng': _currentPosition!.longitude,
+          'payload': savedFilePath,
+        };
 
-        await widget.database.dataRecordDao.insertDataRecord(newRecord);
-        await _loadExistingRecords();
+        setState(() {
+          _collectedData[name]?.add(newRecord);
+        });
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dato acquisito con successo!'), backgroundColor: Colors.green));
@@ -318,9 +242,9 @@ class _TaskScreenState extends State<TaskScreen> {
     }
   }
 
-  Future<void> _deleteCollectedItem(DataRecord record) async {
+  Future<void> _deleteCollectedItem(String sensorName, Map<String, dynamic> record) async {
     try {
-      final file = File(record.payload);
+      final file = File(record['payload']);
       if (await file.exists()) {
         await file.delete();
       }
@@ -328,10 +252,11 @@ class _TaskScreenState extends State<TaskScreen> {
       debugPrint("Errore eliminazione file fisico: $e");
     }
 
-    await widget.database.dataRecordDao.deleteDataRecord(record);
-    await _loadExistingRecords();
+    setState(() {
+      _collectedData[sensorName]?.remove(record);
+    });
   }
-// Apre il popup corretto in base all'estensione del file
+
   void _openPreview(String filePath) {
     final path = filePath.toLowerCase();
 
@@ -346,8 +271,6 @@ class _TaskScreenState extends State<TaskScreen> {
       showDialog(context: context, builder: (_) => VideoPlayerDialog(file: File(filePath)));
     } else if (path.endsWith('.m4a') || path.endsWith('.mp3')) {
       showDialog(context: context, builder: (_) => AudioPlayerDialog(file: File(filePath)));
-
-      // ECCO LA PARTE NUOVA PER I JSON!
     } else if (path.endsWith('.json')) {
       showDialog(context: context, builder: (_) => Dialog(
         child: Padding(
@@ -359,7 +282,6 @@ class _TaskScreenState extends State<TaskScreen> {
                 const Text("Dato Acquisito", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.blue)),
                 const Divider(),
                 const SizedBox(height: 10),
-                // Legge e mostra il testo del file JSON
                 Text(File(filePath).readAsStringSync(), style: const TextStyle(fontFamily: 'monospace', fontSize: 14)),
                 const SizedBox(height: 20),
                 Align(
@@ -374,9 +296,6 @@ class _TaskScreenState extends State<TaskScreen> {
     }
   }
 
-  // =========================================================================
-  // DIALOG E CHIUSURA
-  // =========================================================================
   Future<void> _showExitConfirmation() async {
     final bool? shouldExit = await showDialog<bool>(
       context: context,
@@ -395,8 +314,7 @@ class _TaskScreenState extends State<TaskScreen> {
       ),
     );
     if (shouldExit == true && mounted) {
-      await _cancelNotification(); // 2. Cancella la notifica se l'utente annulla il lavoro
-      await widget.database.dataRecordDao.deleteRecordsForJob(widget.job.id);
+      await _cancelNotification();
       Navigator.of(context).pop();
     }
   }
@@ -411,8 +329,7 @@ class _TaskScreenState extends State<TaskScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         actions: [
           ElevatedButton(
-            onPressed: () async {
-              await widget.database.dataRecordDao.deleteRecordsForJob(widget.job.id);
+            onPressed: () {
               Navigator.of(context).pop();
               Navigator.of(context).pop();
             },
@@ -423,21 +340,18 @@ class _TaskScreenState extends State<TaskScreen> {
       ),
     );
   }
-// =========================================================================
-  // GESTIONE UI PER L'INVIO DEI DATI (Usa ApiService)
-  // =========================================================================
+
   Future<void> _submitData() async {
     int totalCollected = _collectedData.values.fold(0, (sum, list) => sum + list.length);
+    final question = widget.campaignData['question'];
 
-    // 1. Controlla se c'è effettivamente qualcosa da inviare
-    if (totalCollected == 0 && (widget.campaign.question == null || _questionController.text.isEmpty)) {
+    if (totalCollected == 0 && (question == null || _questionController.text.isEmpty)) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Nessun dato raccolto da inviare!'))
       );
       return;
     }
 
-    // 2. Chiedi conferma all'utente
     bool? confirmSubmit = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -445,16 +359,10 @@ class _TaskScreenState extends State<TaskScreen> {
         content: Text('Hai completato $totalCollected task.\nVuoi concludere e inviare la missione al server?'),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('ANNULLA')
-          ),
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('ANNULLA')),
           ElevatedButton(
             onPressed: () => Navigator.of(context).pop(true),
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.blue[700],
-                foregroundColor: Colors.white
-            ),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[700], foregroundColor: Colors.white),
             child: const Text('CONFERMA E INVIA'),
           ),
         ],
@@ -463,7 +371,6 @@ class _TaskScreenState extends State<TaskScreen> {
 
     if (confirmSubmit != true) return;
 
-    /// 3. Mostra la schermata di caricamento (bloccando l'interazione)
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -485,83 +392,34 @@ class _TaskScreenState extends State<TaskScreen> {
     );
 
     try {
-      // 🚀 4. CHIAMA IL NOSTRO SERVIZIO DI RETE!
-      // (Qui deleghiamo tutto il lavoro sporco ad api_service.dart)
+      // Invio tramite ApiService
       await ApiService.submitMission(
-        jobId: widget.job.id.toString(), // Assicurati che l'id del job si chiami così nel tuo modello Job
+        jobId: widget.slotId, // o l'id del job gestito dal backend
         collectedData: _collectedData,
         answer: _questionController.text,
       );
 
-      // Se il codice arriva qui, l'invio è andato a buon fine!
       if (!mounted) return;
-      Navigator.of(context).pop(); // Chiude il popup di caricamento
+      Navigator.of(context).pop(); // Chiude il caricamento
 
       await _cancelNotification();
-      await _cleanOrphanData(); // Puliamo la memoria del telefono dai file temporanei
 
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Missione completata con successo! 🚀'),
-              backgroundColor: Colors.green
-          )
+          const SnackBar(content: Text('Missione completata con successo! 🚀'), backgroundColor: Colors.green)
       );
 
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(
-          // ⚠️ ATTENZIONE: Inserisci qui il nome esatto della tua classe iniziale
-          // (es. WelcomeScreen, HomeScreen, ecc.)
-          builder: (context) => WelcomeScreen(database: widget.database),
-        ),
-            (Route<dynamic> route) => false, // Questo comando distrugge tutte le schermate precedenti!
+        MaterialPageRoute(builder: (context) => const WelcomeScreen()),
+            (Route<dynamic> route) => false,
       );
-
     } catch (e) {
-      // 5. In caso di errore (es. server spento, o errore 500)
       if (mounted) {
-        Navigator.of(context).pop(); // Chiude il popup di caricamento
-        debugPrint("Errore durante l'invio: $e");
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text('Errore: $e'),
-                backgroundColor: Colors.red
-            )
-        );
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Errore: $e'), backgroundColor: Colors.red));
       }
     }
   }
- /* Future<void> _submitData() async {
-    int totalCollected = _collectedData.values.fold(0, (sum, list) => sum + list.length);
 
-    bool? confirmSubmit = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Inviare i dati?'),
-        content: Text('Hai completato $totalCollected task in totale.\nVuoi concludere e inviare la missione al server?'),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('ANNULLA')),
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[700], foregroundColor: Colors.white),
-            child: const Text('CONFERMA E INVIA'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmSubmit == true) {
-      debugPrint("Invio dati...");
-      await _cancelNotification(); // 3. Cancella la notifica se il lavoro viene completato con successo
-      await widget.database.dataRecordDao.deleteRecordsForJob(widget.job.id);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dati inviati con successo!')));
-      Navigator.of(context).pop();
-    }
-  }*/
-
-  // =========================================================================
-  // WIDGET BUILDER
-  // =========================================================================
   IconData _getSensorIcon(String sensorName) {
     switch (sensorName.toLowerCase()) {
       case 'photo': return Icons.camera_alt;
@@ -574,6 +432,9 @@ class _TaskScreenState extends State<TaskScreen> {
   @override
   Widget build(BuildContext context) {
     final bool isTimeRunningOut = _remainingTime.inMinutes < 5;
+    final title = widget.campaignData['title'] ?? 'Missione';
+    final description = widget.campaignData['description'] ?? '';
+    final question = widget.campaignData['question'];
 
     return PopScope(
       canPop: false,
@@ -625,19 +486,25 @@ class _TaskScreenState extends State<TaskScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(widget.campaign.title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                      Text(title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 12),
-                      Text(widget.campaign.description, style: TextStyle(fontSize: 16, color: Colors.grey[800], height: 1.5)),
+                      Text(description, style: TextStyle(fontSize: 16, color: Colors.grey[800], height: 1.5)),
                       const SizedBox(height: 30),
 
                       ...widget.sensors.map((sensor) {
-                        final List<DataRecord> items = _collectedData[sensor.name] ?? [];
+                        final name = sensor['name'] ?? 'sensore';
+                        final instruction = sensor['instruction'] ?? 'Nessuna istruzione';
+                        final timeInterval = sensor['timeInterval'] ?? 0;
+                        final spaceInterval = sensor['spaceInterval'] ?? 0;
+                        final maxReadings = sensor['maxReadings'] ?? 1;
+
+                        final List<Map<String, dynamic>> items = _collectedData[name] ?? [];
                         final int collectedCount = items.length;
-                        final isCompleted = collectedCount >= sensor.maxReadings;
+                        final isCompleted = collectedCount >= maxReadings;
                         final isReady = _isSensorReady(sensor);
 
-                        String timeConstraint = sensor.timeInterval > 0 ? "⏱ ${sensor.timeInterval}s  " : "";
-                        String spaceConstraint = sensor.spaceInterval > 0 ? "📏 ${sensor.spaceInterval}m" : "";
+                        String timeConstraint = timeInterval > 0 ? "⏱ ${timeInterval}s  " : "";
+                        String spaceConstraint = spaceInterval > 0 ? "📏 ${spaceInterval}m" : "";
 
                         return Card(
                           margin: const EdgeInsets.only(bottom: 16),
@@ -653,27 +520,27 @@ class _TaskScreenState extends State<TaskScreen> {
                               children: [
                                 Row(
                                   children: [
-                                    Icon(_getSensorIcon(sensor.name), size: 28, color: isCompleted ? Colors.green : Colors.blue[700]),
+                                    Icon(_getSensorIcon(name), size: 28, color: isCompleted ? Colors.green : Colors.blue[700]),
                                     const SizedBox(width: 16),
                                     Expanded(
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          Text(sensor.name.toUpperCase(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                                          Text(name.toUpperCase(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                                           if (timeConstraint.isNotEmpty || spaceConstraint.isNotEmpty)
                                             Text("Vincoli: $timeConstraint$spaceConstraint", style: TextStyle(fontSize: 12, color: Colors.red[700])),
                                         ],
                                       ),
                                     ),
                                     Text(
-                                      "$collectedCount / ${sensor.maxReadings}",
+                                      "$collectedCount / $maxReadings",
                                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isCompleted ? Colors.green : Colors.grey[700]),
                                     ),
                                   ],
                                 ),
-                                if (sensor.instruction != null && sensor.instruction!.isNotEmpty) ...[
+                                if (instruction.isNotEmpty) ...[
                                   const SizedBox(height: 12),
-                                  Text(sensor.instruction!, style: TextStyle(color: Colors.grey[800], fontStyle: FontStyle.italic)),
+                                  Text(instruction, style: TextStyle(color: Colors.grey[800], fontStyle: FontStyle.italic)),
                                 ],
                                 const SizedBox(height: 16),
 
@@ -699,8 +566,9 @@ class _TaskScreenState extends State<TaskScreen> {
                                   const Text("Dati acquisiti:", style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
                                   const SizedBox(height: 8),
                                   ...items.map((item) {
-                                    DateTime dt = DateTime.parse(item.timestamp);
+                                    DateTime dt = DateTime.parse(item['timestamp']);
                                     String ora = "${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}:${dt.second.toString().padLeft(2,'0')}";
+                                    String payloadPath = item['payload'] ?? '';
 
                                     return Container(
                                       margin: const EdgeInsets.only(bottom: 8),
@@ -712,12 +580,12 @@ class _TaskScreenState extends State<TaskScreen> {
                                       child: ListTile(
                                         dense: true,
                                         leading: Icon(Icons.insert_drive_file, color: Colors.blue[400]),
-                                        title: Text(item.payload, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                        title: Text(payloadPath.split('/').last, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                                         subtitle: Text("Ore: $ora", style: const TextStyle(fontSize: 12)),
-                                        onTap: () => _openPreview(item.payload),
+                                        onTap: () => _openPreview(payloadPath),
                                         trailing: IconButton(
                                           icon: const Icon(Icons.delete_outline, color: Colors.red),
-                                          onPressed: () => _deleteCollectedItem(item),
+                                          onPressed: () => _deleteCollectedItem(name, item),
                                           tooltip: "Elimina dato",
                                         ),
                                       ),
@@ -730,7 +598,7 @@ class _TaskScreenState extends State<TaskScreen> {
                         );
                       }).toList(),
 
-                      if (widget.campaign.question != null && widget.campaign.question!.isNotEmpty) ...[
+                      if (question != null && question.isNotEmpty) ...[
                         const SizedBox(height: 20),
                         Card(
                           elevation: 0,
@@ -749,7 +617,7 @@ class _TaskScreenState extends State<TaskScreen> {
                                   ],
                                 ),
                                 const SizedBox(height: 12),
-                                Text(widget.campaign.question!, style: const TextStyle(fontSize: 16)),
+                                Text(question, style: const TextStyle(fontSize: 16)),
                                 const SizedBox(height: 12),
                                 TextField(
                                   controller: _questionController,

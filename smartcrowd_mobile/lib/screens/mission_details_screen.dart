@@ -3,26 +3,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 
-import '../database/app_database.dart';
-import '../database/entities/campaign.dart';
-import '../database/entities/campaign_sensor.dart';
-import '../database/entities/job.dart'; // IMPORTANTE: Aggiunto l'import del Job
 import 'task_screen.dart';
 
 class MissionDetailsScreen extends StatefulWidget {
-  final AppDatabase database;
+  final String campaignId;
+  final String workerId;
+  final String slotId;
 
-  const MissionDetailsScreen({Key? key, required this.database}) : super(key: key);
+  const MissionDetailsScreen({
+    Key? key,
+    required this.campaignId,
+    required this.workerId,
+    required this.slotId,
+  }) : super(key: key);
 
   @override
   State<MissionDetailsScreen> createState() => _MissionDetailsScreenState();
 }
 
 class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
-  Job? _activeJob; // Salviamo il job attivo
-  Campaign? _campaign;
-  List<CampaignSensor> _sensors = [];
+  Map<String, dynamic>? _campaignData;
+  Map<String, dynamic>? _jobData;
+  List<dynamic> _sensors = [];
   bool _isLoading = true;
 
   List<LatLng> _targetPoints = [];
@@ -37,50 +41,61 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
   }
 
   Future<void> _initScreen() async {
-    await _loadMissionData();
+    await _loadMissionDataFromBackend();
     _requestLocationImmediately();
   }
 
-  Future<void> _loadMissionData() async {
-    final activeJob = await widget.database.jobDao.findActiveJob();
+  Future<void> _loadMissionDataFromBackend() async {
+    try {
+      final url = Uri.parse(
+          'https://10.0.2.2:5000/worker/getCampaignForJob?campaignId=${widget.campaignId}&slotId=${widget.slotId}&workerId=${widget.workerId}'
+      );
 
-    if (activeJob != null) {
-      final campaign = await widget.database.campaignDao.findCampaignById(activeJob.campaignID);
-      final sensors = await widget.database.campaignDao.findSensorsForCampaign(activeJob.campaignID);
+      final response = await http.get(url);
 
-      List<LatLng> extractedPoints = [];
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
 
-      if (campaign != null && campaign.geojson != null) {
-        try {
-          final geoData = jsonDecode(campaign.geojson!);
+        // Adattiamo la lettura in base alla struttura restituita dal backend Express
+        setState(() {
+          _campaignData = data['campaign'] ?? data; // Gestisce sia se è avvolto in 'campaign' sia se è diretto
+          _jobData = data['job'];
+          _sensors = data['sensors'] ?? [];
 
-          if (geoData['type'] == 'MultiPoint') {
-            final List coordinates = geoData['coordinates'];
-            for (var coord in coordinates) {
-              extractedPoints.add(LatLng(coord[1], coord[0]));
-            }
-          } else if (geoData['type'] == 'Polygon') {
-            final List rings = geoData['coordinates'];
-            if (rings.isNotEmpty) {
-              final List exteriorRing = rings[0];
-              for (var coord in exteriorRing) {
-                extractedPoints.add(LatLng(coord[1], coord[0]));
+          // Estrazione coordinate GeoJSON se presenti nella campagna
+          if (_campaignData != null && _campaignData!['geojson'] != null) {
+            try {
+              final geoData = jsonDecode(_campaignData!['geojson']);
+              List<LatLng> extractedPoints = [];
+
+              if (geoData['type'] == 'MultiPoint') {
+                final List coordinates = geoData['coordinates'];
+                for (var coord in coordinates) {
+                  extractedPoints.add(LatLng(coord[1], coord[0]));
+                }
+              } else if (geoData['type'] == 'Polygon') {
+                final List rings = geoData['coordinates'];
+                if (rings.isNotEmpty) {
+                  final List exteriorRing = rings[0];
+                  for (var coord in exteriorRing) {
+                    extractedPoints.add(LatLng(coord[1], coord[0]));
+                  }
+                }
               }
+              _targetPoints = extractedPoints;
+            } catch (e) {
+              debugPrint("Errore parsing GeoJSON: $e");
             }
           }
-        } catch (e) {
-          debugPrint("Errore parsing GeoJSON: $e");
-        }
-      }
 
-      setState(() {
-        _activeJob = activeJob; // Memorizziamo il job
-        _campaign = campaign;
-        _sensors = sensors;
-        _targetPoints = extractedPoints;
-        _isLoading = false;
-      });
-    } else {
+          _isLoading = false;
+        });
+      } else {
+        debugPrint("Errore dal server: ${response.statusCode}");
+        setState(() => _isLoading = false);
+      }
+    } catch (e) {
+      debugPrint("Errore di rete durante il carico della missione: $e");
       setState(() => _isLoading = false);
     }
   }
@@ -252,9 +267,12 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (_campaign == null || _activeJob == null) return const Scaffold(body: Center(child: Text("Errore: Nessuna missione trovata.")));
+    if (_campaignData == null) return const Scaffold(body: Center(child: Text("Errore: Nessuna missione trovata.")));
 
-    final isPositional = _campaign!.campaignType == 'Pos';
+    final campaignType = _campaignData!['campaignType'] ?? 'Basic';
+    final isPositional = campaignType == 'Pos';
+    final title = _campaignData!['title'] ?? 'Senza titolo';
+    final description = _campaignData!['description'] ?? 'Nessuna descrizione';
 
     return Scaffold(
       backgroundColor: Colors.grey[100],
@@ -283,16 +301,22 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const SizedBox(height: 16),
-                          Text(_campaign!.title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                          Text(title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 12),
-                          Text(_campaign!.description, style: TextStyle(fontSize: 16, color: Colors.grey[800], height: 1.5)),
+                          Text(description, style: TextStyle(fontSize: 16, color: Colors.grey[800], height: 1.5)),
                           const SizedBox(height: 30),
                           const Text("Cosa dovrai raccogliere:", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 12),
 
                           ..._sensors.map((sensor) {
-                            String timeConstraint = sensor.timeInterval > 0 ? "⏱ Ogni ${sensor.timeInterval} s  " : "";
-                            String spaceConstraint = sensor.spaceInterval > 0 ? "📏 Ogni ${sensor.spaceInterval} m" : "";
+                            final name = sensor['name'] ?? 'Sensore';
+                            final instruction = sensor['instruction'] ?? 'Nessuna istruzione';
+                            final timeInterval = sensor['timeInterval'] ?? 0;
+                            final spaceInterval = sensor['spaceInterval'] ?? 0;
+                            final maxReadings = sensor['maxReadings'] ?? 1;
+
+                            String timeConstraint = timeInterval > 0 ? "⏱ Ogni $timeInterval s  " : "";
+                            String spaceConstraint = spaceInterval > 0 ? "📏 Ogni $spaceInterval m" : "";
 
                             return Card(
                               margin: const EdgeInsets.only(bottom: 12),
@@ -304,14 +328,14 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                               child: ListTile(
                                 leading: CircleAvatar(
                                   backgroundColor: Colors.blue.withValues(alpha: 0.1),
-                                  child: Icon(_getSensorIcon(sensor.name), color: Colors.blue),
+                                  child: Icon(_getSensorIcon(name), color: Colors.blue),
                                 ),
-                                title: Text(sensor.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                                title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
                                 subtitle: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     const SizedBox(height: 4),
-                                    Text(sensor.instruction ?? "Nessuna istruzione"),
+                                    Text(instruction),
                                     if (timeConstraint.isNotEmpty || spaceConstraint.isNotEmpty)
                                       Padding(
                                         padding: const EdgeInsets.only(top: 8.0),
@@ -322,7 +346,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                                       ),
                                   ],
                                 ),
-                                trailing: Text("${sensor.maxReadings}x", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                                trailing: Text("${maxReadings}x", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                               ),
                             );
                           }).toList(),
@@ -362,14 +386,16 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                       }
                     }
 
+                    // Passaggio alla schermata di raccolta task
                     Navigator.push(
                       context,
                       MaterialPageRoute(
                         builder: (context) => TaskScreen(
-                          database: widget.database,
-                          campaign: _campaign!,
+                          campaignId: widget.campaignId,
+                          workerId: widget.workerId,
+                          slotId: widget.slotId,
+                          campaignData: _campaignData!,
                           sensors: _sensors,
-                          job: _activeJob!, // ORA PASSIAMO IL JOB!
                         ),
                       ),
                     );

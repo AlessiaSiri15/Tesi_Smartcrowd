@@ -51,6 +51,7 @@ dependencies:
   audioplayers: ^6.8.1
   light: ^5.0.0
   dchs_motion_sensors: ^2.0.2
+  http: ^1.6.0
 
 dev_dependencies:
   flutter_test:
