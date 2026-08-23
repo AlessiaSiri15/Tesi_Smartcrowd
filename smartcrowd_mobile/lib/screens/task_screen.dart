@@ -124,24 +124,54 @@ class _TaskScreenState extends State<TaskScreen> {
   }
 
   void _initMissionTimer() {
-    // Leggiamo il tempo dal JSON o usiamo 30 minuti di default
-    String timeStr = widget.campaignData['timeToComplete'] ?? '30';
+    // 1. Puliamo sempre eventuali timer precedenti rimasti attivi
+    _timer?.cancel();
+
+    // 2. Leggiamo il tempo dal JSON della campagna corrente
+    var timeRaw = widget.campaignData['timeToComplete'];
+    String timeStr = timeRaw != null ? timeRaw.toString() : '30';
+
     if (timeStr.contains(':')) {
       List<String> parts = timeStr.split(':');
       if (parts.length == 3) {
-        _remainingTime = Duration(hours: int.tryParse(parts[0]) ?? 0, minutes: int.tryParse(parts[1]) ?? 0, seconds: int.tryParse(parts[2]) ?? 0);
+        _remainingTime = Duration(
+          hours: int.tryParse(parts[0]) ?? 0,
+          minutes: int.tryParse(parts[1]) ?? 0,
+          seconds: int.tryParse(parts[2]) ?? 0,
+        );
       } else if (parts.length == 2) {
-        _remainingTime = Duration(minutes: int.tryParse(parts[0]) ?? 0, seconds: int.tryParse(parts[1]) ?? 0);
+        _remainingTime = Duration(
+          minutes: int.tryParse(parts[0]) ?? 0,
+          seconds: int.tryParse(parts[1]) ?? 0,
+        );
       }
     } else {
-      _remainingTime = Duration(minutes: int.tryParse(timeStr) ?? 30);
+      // Se è un numero puro (es. in minuti oppure in millisecondi come salvato dal backend)
+      int? parsedValue = int.tryParse(timeStr);
+      if (parsedValue != null) {
+        // Se il valore è molto grande (es. millisecondi tipo 7.2e6 del database), convertiamolo in minuti
+        if (parsedValue > 86400) {
+          _remainingTime = Duration(milliseconds: parsedValue);
+        } else {
+          _remainingTime = Duration(minutes: parsedValue);
+        }
+      } else {
+        _remainingTime = const Duration(minutes: 30);
+      }
+    }
+
+    // Se per qualche motivo il tempo calcolato è zero o negativo, mettiamo un default di sicurezza
+    if (_remainingTime.inSeconds <= 0) {
+      _remainingTime = const Duration(minutes: 30);
     }
 
     _scheduleTimeoutNotification(_remainingTime);
 
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_remainingTime.inSeconds > 0) {
-        setState(() => _remainingTime -= const Duration(seconds: 1));
+        if (mounted) {
+          setState(() => _remainingTime -= const Duration(seconds: 1));
+        }
       } else {
         _timer?.cancel();
         _showTimeoutDialog();
