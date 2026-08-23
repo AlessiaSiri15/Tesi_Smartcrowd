@@ -1,36 +1,39 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
-import '../database/entities/data_record.dart'; // Assicurati che il percorso sia corretto
 
 class ApiService {
-  // ⚠️ ATTENZIONE: Sostituisci questo IP con quello del server del tuo prof!
-  static const String baseUrl = "http://192.168.1.50:5000/worker";
+  // IP corretto per l'emulatore Android che punta al PC locale sulla porta 5000
+  static const String baseUrl = "https://10.0.2.2:5000/worker";
 
-  /// Metodo statico per inviare i dati raccolti al server
+  /// Metodo statico per inviare i dati raccolti al server tramite mappe JSON
   static Future<void> submitMission({
     required String jobId,
-    required Map<String, List<DataRecord>> collectedData,
+    required Map<String, List<Map<String, dynamic>>> collectedData,
     String? answer,
   }) async {
-    List<DataRecord> allRecords = [];
+    List<Map<String, dynamic>> allRecords = [];
     collectedData.forEach((key, list) => allRecords.addAll(list));
 
     // 1. CICLO SU TUTTI I DATI RACCOLTI (JSON e File)
     for (var record in allRecords) {
-      final file = File(record.payload);
+      final String filePath = record['payload'] ?? '';
+      final file = File(filePath);
       if (!(await file.exists())) continue;
 
       final isJson = file.path.toLowerCase().endsWith('.json');
       String timeString;
+
       try {
-        // Prova a leggerla direttamente come data (es. "2026-08-18T...")
-        timeString = DateTime.parse(record.timestamp).toIso8601String();
+        timeString = DateTime.parse(record['timestamp']).toIso8601String();
       } catch (_) {
-        // Se fallisce, significa che era un numero di millisecondi salvato come testo
-        final timestampInt = int.parse(record.timestamp);
+        final timestampInt = int.parse(record['timestamp'].toString());
         timeString = DateTime.fromMillisecondsSinceEpoch(timestampInt).toIso8601String();
       }
+
+      final String sensorName = record['sensorName'] ?? 'unknown';
+      final double lat = record['lat'] ?? 0.0;
+      final double lng = record['lng'] ?? 0.0;
 
       if (isJson) {
         // ==========================================
@@ -40,13 +43,13 @@ class ApiService {
         final payloadData = jsonDecode(jsonString);
 
         final body = {
-          "name": record.sensorName,
+          "name": sensorName,
           "jobId": jobId,
           "state": {
             "timestamp": timeString,
             "location": {
-              "lat": record.lat ?? 0.0,
-              "lng": record.lng ?? 0.0
+              "lat": lat,
+              "lng": lng
             },
             "payload": payloadData
           }
@@ -59,7 +62,7 @@ class ApiService {
         );
 
         if (response.statusCode >= 400) {
-          throw Exception("Errore dal server sul sensore ${record.sensorName}");
+          throw Exception("Errore dal server sul sensore $sensorName");
         }
 
       } else {
@@ -68,20 +71,19 @@ class ApiService {
         // ==========================================
         var request = http.MultipartRequest('POST', Uri.parse('$baseUrl/sensorData/postReading'));
 
-        request.fields['name'] = record.sensorName;
+        request.fields['name'] = sensorName;
         request.fields['jobId'] = jobId;
         request.fields['timestamp'] = timeString;
         request.fields['location'] = jsonEncode({
-          "lat": record.lat ?? 0.0,
-          "lng": record.lng ?? 0.0
+          "lat": lat,
+          "lng": lng
         });
 
-        // Alleghiamo il file fisico rinominandolo 'payload'
         request.files.add(await http.MultipartFile.fromPath('payload', file.path));
 
         var streamedResponse = await request.send();
         if (streamedResponse.statusCode >= 400) {
-          throw Exception("Errore dal server sul file ${record.sensorName}");
+          throw Exception("Errore dal server sul file $sensorName");
         }
       }
     }

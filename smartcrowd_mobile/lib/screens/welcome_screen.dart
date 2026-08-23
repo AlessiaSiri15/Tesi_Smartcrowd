@@ -1,14 +1,9 @@
 import 'package:flutter/material.dart';
 import 'qr_scanner_screen.dart';
-import '../database/app_database.dart';
-import '../database/mock_data_seeder.dart';
 import 'mission_details_screen.dart';
 
 class WelcomeScreen extends StatelessWidget {
-  // Aggiungiamo il database come parametro per poterlo usare
-  final AppDatabase database;
-
-  const WelcomeScreen({Key? key, required this.database}) : super(key: key);
+  const WelcomeScreen({Key? key}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -33,61 +28,50 @@ class WelcomeScreen extends StatelessWidget {
               const Spacer(),
               ElevatedButton.icon(
                 onPressed: () async {
-                  // 1. Apriamo la fotocamera
+                  // 1. Apriamo la fotocamera per scansionare il QR code reale
                   final result = await Navigator.push(
                     context,
                     MaterialPageRoute(builder: (context) => const QrScannerScreen()),
                   );
+                  print("QR GREZZO LETTO: $result");
 
-                  // 2. Se l'utente ha scansionato qualcosa
+                  // 2. Se l'utente ha scansionato il QR code
                   if (result != null && result is String && context.mounted) {
 
-                    // --- LOGICA DI ESTRAZIONE ---
-                    // Se il QR è "https://smartcrowd.app/assign/65c3..."
-                    // result.split('/') divide la stringa a ogni barra.
-                    // .last prende l'ultimo pezzo, ovvero l'ID!
-                    final jobId = result.split('/').last;
-                    print("ID estratto dal QR: $jobId");
+                    // Estrariamo i parametri dai segmenti dell'URL del QR code:
+                    // Es: https://localhost:3000/sensorCollect/campaignId/slotId/workerId/jobId
+                    Uri uri = Uri.parse(result);
+                    List<String> segments = uri.pathSegments;
 
-                    // 3. Mostriamo un popup di "Caricamento" per simulare Internet
-                    showDialog(
-                      context: context,
-                      barrierDismissible: false, // L'utente non può chiuderlo cliccando fuori
-                      builder: (BuildContext context) {
-                        return const AlertDialog(
-                          content: Row(
-                            children: [
-                              CircularProgressIndicator(),
-                              SizedBox(width: 20),
-                              Expanded(child: Text("Download missione in corso...")),
-                            ],
-                          ),
-                        );
-                      },
-                    );
+                    if (segments.length < 5) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('QR Code non valido o incompleto!')),
+                      );
+                      return;
+                    }
 
-                    // 4. Simuliamo un ritardo di rete di 2 secondi
-                    await Future.delayed(const Duration(seconds: 2));
+                    final campaignId = segments[1];
+                    final slotId = segments[2];
+                    final workerId = segments[3];
+                    final jobId = segments[4];
 
-                    // 5. "Scarichiamo" i dati salvandoli nel database locale
-                    // Nel mondo reale, qui farai la HTTP GET e salverai i risultati
-                    await MockDataSeeder.seedDatabase(database);
+                    print("Estratti -> Campagna: $campaignId, Slot: $slotId, Worker: $workerId, Job: $jobId");
 
-                    // 6. Chiudiamo il popup di caricamento
-                    if (context.mounted) Navigator.pop(context);
-
-                    // 7. Andiamo alla prossima schermata!
+                    // 3. Andiamo subito alla schermata della missione senza blocchi di rete
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Missione pronta!')),
+                        const SnackBar(content: Text('Missione caricata con successo!')),
                       );
 
-                      // Rimpiazza la WelcomeScreen con la schermata dei dettagli
-                      // (usiamo pushReplacement così se preme "indietro" non torna allo scanner)
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (context) => MissionDetailsScreen(database: database),
+                          builder: (context) => MissionDetailsScreen(
+                            campaignId: campaignId,
+                            workerId: workerId,
+                            slotId: slotId,
+                            jobId: jobId,
+                          ),
                         ),
                       );
                     }
