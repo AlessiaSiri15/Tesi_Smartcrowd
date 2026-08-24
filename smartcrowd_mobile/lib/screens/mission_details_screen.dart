@@ -338,28 +338,31 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                                 borderRadius: BorderRadius.circular(12),
                                 side: BorderSide(color: Colors.grey.shade300),
                               ),
-                              child: ListTile(
-                                leading: CircleAvatar(
-                                  backgroundColor: Colors.blue.withValues(alpha: 0.1),
-                                  child: Icon(_getSensorIcon(name), color: Colors.blue),
-                                ),
-                                title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                                subtitle: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const SizedBox(height: 4),
-                                    Text(instruction),
-                                    if (timeConstraint.isNotEmpty || spaceConstraint.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 8.0),
-                                        child: Text(
-                                          "$timeConstraint$spaceConstraint",
-                                          style: TextStyle(color: Colors.red[700], fontWeight: FontWeight.w600, fontSize: 13),
+                              child: Material(
+                                color: Colors.transparent,
+                                child: ListTile(
+                                  leading: CircleAvatar(
+                                    backgroundColor: Colors.blue.withValues(alpha: 0.1),
+                                    child: Icon(_getSensorIcon(name), color: Colors.blue),
+                                  ),
+                                  title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                                  subtitle: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const SizedBox(height: 4),
+                                      Text(instruction),
+                                      if (timeConstraint.isNotEmpty || spaceConstraint.isNotEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 8.0),
+                                          child: Text(
+                                            "$timeConstraint$spaceConstraint",
+                                            style: TextStyle(color: Colors.red[700], fontWeight: FontWeight.w600, fontSize: 13),
+                                          ),
                                         ),
-                                      ),
-                                  ],
+                                    ],
+                                  ),
+                                  trailing: Text("${maxReadings}x", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                                 ),
-                                trailing: Text("${maxReadings}x", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                               ),
                             );
                           }).toList(),
@@ -407,6 +410,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                           campaignId: widget.campaignId,
                           workerId: widget.workerId,
                           slotId: widget.slotId,
+                          jobId: widget.jobId,
                           campaignData: _campaignData!,
                           sensors: _sensors,
                         ),

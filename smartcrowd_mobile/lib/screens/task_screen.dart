@@ -16,6 +16,7 @@ class TaskScreen extends StatefulWidget {
   final String campaignId;
   final String workerId;
   final String slotId;
+  final String jobId;
   final Map<String, dynamic> campaignData;
   final List<dynamic> sensors;
 
@@ -24,6 +25,7 @@ class TaskScreen extends StatefulWidget {
     required this.campaignId,
     required this.workerId,
     required this.slotId,
+    required this.jobId,
     required this.campaignData,
     required this.sensors,
   }) : super(key: key);
@@ -424,7 +426,7 @@ class _TaskScreenState extends State<TaskScreen> {
     try {
       // Invio tramite ApiService
       await ApiService.submitMission(
-        jobId: widget.slotId, // o l'id del job gestito dal backend
+        jobId: widget.jobId,
         collectedData: _collectedData,
         answer: _questionController.text,
       );
