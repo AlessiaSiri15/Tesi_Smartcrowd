@@ -126,9 +126,6 @@ class SensorService {
   // LETTURA DI UN SINGOLO VALORE PER SENSORE (FORMATO JSON)
   // =========================================================================
   Future<String?> captureHardwareSensor(String sensorType, BuildContext context) async {
-    ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Lettura sensore in corso...'))
-    );
 
     // Mappa che conterrà i dati esatti richiesti dal backend
     Map<String, dynamic>? payload;

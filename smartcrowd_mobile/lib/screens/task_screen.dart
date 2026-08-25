@@ -436,9 +436,9 @@ class _TaskScreenState extends State<TaskScreen> {
 
       await _cancelNotification();
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      /*ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Missione completata con successo! 🚀'), backgroundColor: Colors.green)
-      );
+      );*/
 
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (context) => const WelcomeScreen()),
