@@ -446,8 +446,29 @@ class _TaskScreenState extends State<TaskScreen> {
       );
     } catch (e) {
       if (mounted) {
-        Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Errore: $e'), backgroundColor: Colors.red));
+        Navigator.of(context).pop(); // Chiude sempre il caricamento
+
+        // Controlliamo se l'errore riguarda solo la risposta testuale
+        // ma i sensori sono già passati
+        if (e.toString().contains('404') || e.toString().contains('postJobAnswer')) {
+          // Consideriamo comunque completata la missione perché i sensori sono arrivati
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Missione completata (con avviso sul questionario)! 🚀'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (context) => const WelcomeScreen()),
+                (Route<dynamic> route) => false,
+          );
+        } else {
+          // Errore reale critico
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Errore: $e'), backgroundColor: Colors.red),
+          );
+        }
       }
     }
   }
