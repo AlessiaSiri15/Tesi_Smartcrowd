@@ -7,10 +7,10 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
-import '../widgets/media_preview_dialogs.dart';
-import '../services/sensor_service.dart';
-import '../services/api_service.dart';
-import 'welcome_screen.dart';
+import '../../widgets/media_preview_dialogs.dart';
+import '../../services/sensor_service.dart';
+import '../../services/api_service.dart';
+import '../welcome_screen.dart';
 
 class TaskScreen extends StatefulWidget {
   final String campaignId;

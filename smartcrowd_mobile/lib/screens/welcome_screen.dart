@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import 'qr_scanner_screen.dart';
-import 'mission_details_screen.dart';
+import 'worker/qr_scanner_screen.dart';
+import 'worker/mission_details_screen.dart';
+import 'manager/login_screen.dart';
 
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({Key? key}) : super(key: key);
@@ -96,7 +97,12 @@ class WelcomeScreen extends StatelessWidget {
                 children: [
                   const Text('Gestisci le campagne? ', style: TextStyle(fontSize: 15, color: Colors.grey)),
                   GestureDetector(
-                    onTap: () => print("Login cliccato"),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (context) => const LoginScreen()),
+                      );
+                    },
                     child: const Text(
                       'Login',
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.blue, decoration: TextDecoration.underline),

@@ -12,6 +12,57 @@ class ApiService {
       ..badCertificateCallback = (X509Certificate cert, String host, int port) => true;
     return IOClient(httpClient);
   }
+  // --- LOGIN MANAGER ---
+  static Future<bool> login(String username, String password) async {
+    final client = _getClient();
+    try {
+      final response = await client.post(
+        Uri.parse('https://10.0.2.2:5000/api/register/login'),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({
+          "username": username,
+          "password": password,
+        }),
+      );
+
+      print("📡 RISPOSTA LOGIN: ${response.statusCode} - ${response.body}");
+
+      if (response.statusCode == 200) {
+        return true; // Login riuscito, il client ha memorizzato il cookie di sessione
+      }
+      return false;
+    } catch (e) {
+      print("❌ ERRORE DI CONNESSIONE AL LOGIN: $e");
+      return false;
+    }
+  }
+  // --- RECUPERO CAMPAGNE MANAGER ---
+  static Future<List<dynamic>> getCampaigns() async {
+    final client = _getClient();
+    try {
+      final response = await client.get(
+        Uri.parse('https://10.0.2.2:5000/api/crowdsourcer/getCampaigns'),
+        headers: {"Content-Type": "application/json"},
+      );
+
+      print("📡 RISPOSTA GET CAMPAIGNS: ${response.statusCode} - ${response.body}");
+
+      if (response.statusCode == 200) {
+        // Il server restituisce un array JSON o un oggetto contenente la lista
+        final data = jsonDecode(response.body);
+        if (data is List) {
+          return data;
+        } else if (data is Map && data.containsKey('campaigns')) {
+          return data['campaigns'];
+        }
+        return [];
+      }
+      return [];
+    } catch (e) {
+      print("❌ ERRORE NEL RECUPERO CAMPAGNE: $e");
+      return [];
+    }
+  }
 
   static Future<void> submitMission({
     required String jobId, // <-- Questo deve essere il vero jobId di MongoDB
