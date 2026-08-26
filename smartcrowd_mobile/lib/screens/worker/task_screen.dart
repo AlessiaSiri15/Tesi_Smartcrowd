@@ -7,15 +7,16 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
-import '../widgets/media_preview_dialogs.dart';
-import '../services/sensor_service.dart';
-import '../services/api_service.dart';
-import 'welcome_screen.dart';
+import '../../widgets/media_preview_dialogs.dart';
+import '../../services/sensor_service.dart';
+import '../../services/api_service.dart';
+import '../welcome_screen.dart';
 
 class TaskScreen extends StatefulWidget {
   final String campaignId;
   final String workerId;
   final String slotId;
+  final String jobId;
   final Map<String, dynamic> campaignData;
   final List<dynamic> sensors;
 
@@ -24,6 +25,7 @@ class TaskScreen extends StatefulWidget {
     required this.campaignId,
     required this.workerId,
     required this.slotId,
+    required this.jobId,
     required this.campaignData,
     required this.sensors,
   }) : super(key: key);
@@ -424,7 +426,7 @@ class _TaskScreenState extends State<TaskScreen> {
     try {
       // Invio tramite ApiService
       await ApiService.submitMission(
-        jobId: widget.slotId, // o l'id del job gestito dal backend
+        jobId: widget.jobId,
         collectedData: _collectedData,
         answer: _questionController.text,
       );
@@ -434,9 +436,9 @@ class _TaskScreenState extends State<TaskScreen> {
 
       await _cancelNotification();
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      /*ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Missione completata con successo! 🚀'), backgroundColor: Colors.green)
-      );
+      );*/
 
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (context) => const WelcomeScreen()),
@@ -444,8 +446,29 @@ class _TaskScreenState extends State<TaskScreen> {
       );
     } catch (e) {
       if (mounted) {
-        Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Errore: $e'), backgroundColor: Colors.red));
+        Navigator.of(context).pop(); // Chiude sempre il caricamento
+
+        // Controlliamo se l'errore riguarda solo la risposta testuale
+        // ma i sensori sono già passati
+        if (e.toString().contains('404') || e.toString().contains('postJobAnswer')) {
+          // Consideriamo comunque completata la missione perché i sensori sono arrivati
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Missione completata (con avviso sul questionario)! 🚀'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (context) => const WelcomeScreen()),
+                (Route<dynamic> route) => false,
+          );
+        } else {
+          // Errore reale critico
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Errore: $e'), backgroundColor: Colors.red),
+          );
+        }
       }
     }
   }
