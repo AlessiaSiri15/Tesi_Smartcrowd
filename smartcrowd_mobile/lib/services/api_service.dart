@@ -4,20 +4,33 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 class ApiService {
-  static const String baseUrl = "https://10.0.2.2:5000/worker";
+  static const String baseUrl = "https://10.0.2.2:5000";
 
-  // Client HTTP che ignora i certificati autofirmati locali (necessario per HTTPS su localhost in sviluppo)
+  // Variabile per salvare manualmente il cookie di sessione (connect.sid)
+  static String? _sessionCookie;
+
+  // Client HTTP che ignora i certificati autofirmati locali
   static http.Client _getClient() {
     HttpClient httpClient = HttpClient()
       ..badCertificateCallback = (X509Certificate cert, String host, int port) => true;
     return IOClient(httpClient);
   }
+
+  // Helper per aggiungere automaticamente il cookie di sessione agli headers se presente
+  static Map<String, String> _getHeaders() {
+    final headers = {"Content-Type": "application/json"};
+    if (_sessionCookie != null) {
+      headers["Cookie"] = _sessionCookie!;
+    }
+    return headers;
+  }
+
   // --- LOGIN MANAGER ---
   static Future<bool> login(String username, String password) async {
     final client = _getClient();
     try {
       final response = await client.post(
-        Uri.parse('https://10.0.2.2:5000/api/register/login'),
+        Uri.parse('$baseUrl/api/register/login'),
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({
           "username": username,
@@ -28,7 +41,13 @@ class ApiService {
       print("📡 RISPOSTA LOGIN: ${response.statusCode} - ${response.body}");
 
       if (response.statusCode == 200) {
-        return true; // Login riuscito, il client ha memorizzato il cookie di sessione
+        // Estraiamo il cookie 'connect.sid' dagli headers della risposta del server
+        final rawCookie = response.headers['set-cookie'];
+        if (rawCookie != null) {
+          _sessionCookie = rawCookie.split(';').first;
+          print("🍪 Cookie di sessione salvato: $_sessionCookie");
+        }
+        return true;
       }
       return false;
     } catch (e) {
@@ -36,19 +55,19 @@ class ApiService {
       return false;
     }
   }
+
   // --- RECUPERO CAMPAGNE MANAGER ---
   static Future<List<dynamic>> getCampaigns() async {
     final client = _getClient();
     try {
       final response = await client.get(
-        Uri.parse('https://10.0.2.2:5000/api/crowdsourcer/getCampaigns'),
-        headers: {"Content-Type": "application/json"},
+        Uri.parse('$baseUrl/api/crowdsourcer/getCampaigns'),
+        headers: _getHeaders(),
       );
 
       print("📡 RISPOSTA GET CAMPAIGNS: ${response.statusCode} - ${response.body}");
 
       if (response.statusCode == 200) {
-        // Il server restituisce un array JSON o un oggetto contenente la lista
         final data = jsonDecode(response.body);
         if (data is List) {
           return data;
@@ -64,8 +83,9 @@ class ApiService {
     }
   }
 
+  // --- SUBMIT MISSION (WORKER) ---
   static Future<void> submitMission({
-    required String jobId, // <-- Questo deve essere il vero jobId di MongoDB
+    required String jobId,
     required Map<String, List<Map<String, dynamic>>> collectedData,
     String? answer,
   }) async {
@@ -99,7 +119,7 @@ class ApiService {
 
         final body = {
           "name": sensorName,
-          "jobId": jobId, // ID di MongoDB del job
+          "jobId": jobId,
           "state": {
             "timestamp": timeString,
             "location": {
@@ -112,8 +132,8 @@ class ApiService {
 
         try {
           final response = await client.post(
-            Uri.parse('$baseUrl/sensorData/postReading'),
-            headers: {"Content-Type": "application/json"},
+            Uri.parse('$baseUrl/worker/sensorData/postReading'),
+            headers: _getHeaders(),
             body: jsonEncode(body),
           );
 
@@ -129,7 +149,7 @@ class ApiService {
 
       } else {
         // Invio file multimediali (Multipart)
-        var request = http.MultipartRequest('POST', Uri.parse('$baseUrl/sensorData/postReading'));
+        var request = http.MultipartRequest('POST', Uri.parse('$baseUrl/worker/sensorData/postReading'));
 
         request.fields['name'] = sensorName;
         request.fields['jobId'] = jobId;
@@ -139,9 +159,13 @@ class ApiService {
           "lng": lng
         });
 
+        // Aggiungiamo eventuali headers di cookie se necessario anche al multipart
+        if (_sessionCookie != null) {
+          request.headers['Cookie'] = _sessionCookie!;
+        }
+
         request.files.add(await http.MultipartFile.fromPath('payload', file.path));
 
-        // Eseguiamo la richiesta multipart con lo stream
         var streamedResponse = await client.send(request);
         var response = await http.Response.fromStream(streamedResponse);
 
@@ -154,8 +178,8 @@ class ApiService {
     // 2. INVIO RISPOSTA TESTUALE (QUESTIONARIO)
     if (answer != null && answer.isNotEmpty) {
       final response = await client.post(
-        Uri.parse('https://10.0.2.2:5000/worker/campaign/postJobAnswer'),
-        headers: {"Content-Type": "application/json"},
+        Uri.parse('$baseUrl/worker/campaign/postJobAnswer'),
+        headers: _getHeaders(),
         body: jsonEncode({
           "jobId": jobId,
           "jobAnswer": answer
