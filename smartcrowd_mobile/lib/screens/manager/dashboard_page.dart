@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:async';
 import '../../services/api_service.dart';
 import 'login_screen.dart';
+import 'edit_campagna_dialog.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({Key? key}) : super(key: key);
@@ -51,6 +52,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
         backgroundColor: Colors.redAccent,
       ),
     );
+  }
+
+  // Funzione per aprire il dialog di modifica della campagna
+  void _apriDialogModifica(Map<String, dynamic> campagna) async {
+    final result = await showDialog(
+      context: context,
+      builder: (context) => EditCampagnaDialog(campagna: campagna),
+    );
+
+    // Se la modifica è andata a buon fine (restituisce true), ricarichiamo le campagne dal server
+    if (result == true) {
+      _loadCampaigns();
+    }
   }
 
   @override
@@ -159,15 +173,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         margin: const EdgeInsets.only(bottom: 12.0),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
                         child: ListTile(
-                          contentPadding: const EdgeInsets.all(16.0),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
                           title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                           subtitle: Padding(
                             padding: const EdgeInsets.only(top: 8.0),
                             child: Text(description, maxLines: 2, overflow: TextOverflow.ellipsis),
                           ),
-                          trailing: const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.blue),
+                          // Inseriamo l'icona della matita nel trailing del ListTile
+                          trailing: IconButton(
+                            icon: const Icon(Icons.edit, color: Colors.blue),
+                            onPressed: () => _apriDialogModifica(campagna),
+                          ),
                           onTap: () {
-                            // Qui potrai aprire la pagina di dettaglio o valutazione dei job di questa campagna
+                            // Eventuale azione al click sulla card (es. dettaglio job)
                           },
                         ),
                       );

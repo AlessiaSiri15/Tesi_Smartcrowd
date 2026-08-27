@@ -82,7 +82,35 @@ class ApiService {
       return [];
     }
   }
+  // --- MODIFICA CAMPAGNA (MANAGER) ---
+    static Future<bool> editCampaign({
+      required String campaignId,
+      required String title,
+      required String description,
+    }) async {
+      final client = _getClient();
+      try {
+        final response = await client.post(
+          Uri.parse('$baseUrl/api/crowdsourcer/editCampaign'),
+          headers: _getHeaders(),
+          body: jsonEncode({
+            "id": campaignId,
+            "title": title,
+            "description": description,
+          }),
+        );
 
+        print("📡 RISPOSTA EDIT CAMPAIGN: ${response.statusCode} - ${response.body}");
+
+        if (response.statusCode == 200) {
+          return true;
+        }
+        return false;
+      } catch (e) {
+        print("❌ ERRORE NELLA MODIFICA CAMPAGNA: $e");
+        return false;
+      }
+    }
   // --- SUBMIT MISSION (WORKER) ---
   static Future<void> submitMission({
     required String jobId,
