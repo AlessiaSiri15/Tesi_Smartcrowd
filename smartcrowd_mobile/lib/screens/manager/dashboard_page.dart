@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import '../../services/api_service.dart';
+import 'campaign_jobs_page.dart';
 import 'login_screen.dart';
 import 'edit_campagna_dialog.dart';
 import 'add_campaign_page.dart';
@@ -187,8 +188,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             onPressed: () => _apriDialogModifica(campagna),
                           ),
                           onTap: () {
-                            // Eventuale azione al click sulla card (es. dettaglio job)
-                          },
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => CampaignDetailPage(campaign: campagna),
+                              ),
+                            );                         },
                         ),
                       );
                     },
