@@ -46,7 +46,7 @@ class WelcomeScreen extends StatelessWidget {
 
                     if (segments.length < 5) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('QR Code non valido o incompleto!')),
+                        const SnackBar(content: Text('Invalid or incomplete QR code!')),
                       );
                       return;
                     }
@@ -61,7 +61,7 @@ class WelcomeScreen extends StatelessWidget {
                     // 3. Andiamo subito alla schermata della missione senza blocchi di rete
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Missione caricata con successo!')),
+                        const SnackBar(content: Text('Mission successfully loaded!')),
                       );
 
                       Navigator.push(
@@ -95,7 +95,7 @@ class WelcomeScreen extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Text('Gestisci le campagne? ', style: TextStyle(fontSize: 15, color: Colors.grey)),
+                  const Text('Are you a crowdsourcer?', style: TextStyle(fontSize: 15, color: Colors.grey)),
                   GestureDetector(
                     onTap: () {
                       Navigator.push(

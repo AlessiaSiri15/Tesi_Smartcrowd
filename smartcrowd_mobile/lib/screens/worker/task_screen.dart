@@ -103,14 +103,14 @@ class _TaskScreenState extends State<TaskScreen> {
       try {
         await _flutterLocalNotificationsPlugin.zonedSchedule(
           id: 0,
-          title: 'Scadenza Missione!',
-          body: 'Mancano meno di 5 minuti alla fine del tempo limite. Affrettati!',
+          title: 'Mission Deadline!',
+          body: 'There are less than 5 minutes left before the time limit expires. Hurry!',
           scheduledDate: scheduledDate,
           notificationDetails: const NotificationDetails(
             android: AndroidNotificationDetails(
               'timer_channel',
               'Timer Missione',
-              channelDescription: 'Avvisi per la scadenza della missione',
+              channelDescription: 'Mission expiration notices',
               importance: Importance.max,
               priority: Priority.high,
               color: Colors.red,
@@ -235,7 +235,7 @@ class _TaskScreenState extends State<TaskScreen> {
     if (!hasPermission) return;
 
     if (_currentPosition == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ricerca posizione GPS in corso...')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Searching for GPS location...')));
       return;
     }
 
@@ -269,13 +269,13 @@ class _TaskScreenState extends State<TaskScreen> {
         });
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dato acquisito con successo!'), backgroundColor: Colors.green));
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Data successfully acquired!'), backgroundColor: Colors.green));
         }
       }
     } catch (e) {
       debugPrint("Errore durante l'acquisizione: $e");
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Errore: $e'), backgroundColor: Colors.red));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
       }
     }
   }
@@ -317,20 +317,20 @@ class _TaskScreenState extends State<TaskScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text("Dato Acquisito", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.blue)),
+                const Text("Acquired Data", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.blue)),
                 const Divider(),
                 const SizedBox(height: 10),
                 Text(File(filePath).readAsStringSync(), style: const TextStyle(fontFamily: 'monospace', fontSize: 14)),
                 const SizedBox(height: 20),
                 Align(
                     alignment: Alignment.centerRight,
-                    child: TextButton(onPressed: () => Navigator.pop(context), child: const Text("CHIUDI"))
+                    child: TextButton(onPressed: () => Navigator.pop(context), child: const Text("CLOSE"))
                 )
               ]),
         ),
       ));
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Anteprima non disponibile per questo file.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Preview not available for this file.')));
     }
   }
 
@@ -338,15 +338,15 @@ class _TaskScreenState extends State<TaskScreen> {
     final bool? shouldExit = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Annullare la missione?'),
-        content: const Text('Se esci ora perderai tutti i dati raccolti finora.\nSei sicuro di voler annullare il lavoro?'),
+        title: const Text('Abort the mission?'),
+        content: const Text('If you exit now, you will lose all the data collected so far. \nAre you sure you want to cancel the work?'),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('NO, CONTINUA')),
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('NO, CONTINUE')),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
             style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('SÌ, ANNULLA'),
+            child: const Text('YES, CANCEL'),
           ),
         ],
       ),
@@ -367,8 +367,8 @@ class _TaskScreenState extends State<TaskScreen> {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Text('Tempo Scaduto!'),
-        content: const Text('Il tempo limite per questa missione è terminato. Il lavoro sarà annullato.'),
+        title: const Text('Time\'s up!'),
+        content: const Text('The time limit for this mission has expired. The task will be cancelled.'),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         actions: [
           ElevatedButton(
@@ -377,7 +377,7 @@ class _TaskScreenState extends State<TaskScreen> {
               Navigator.of(context).pop();
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
-            child: const Text('TORNA ALLA MAPPA'),
+            child: const Text('RETURN TO THE MAP'),
           ),
         ],
       ),
@@ -390,7 +390,7 @@ class _TaskScreenState extends State<TaskScreen> {
 
     if (totalCollected == 0 && (question == null || _questionController.text.isEmpty)) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Nessun dato raccolto da inviare!'))
+          const SnackBar(content: Text('No collected data to send!'))
       );
       return;
     }
@@ -398,15 +398,15 @@ class _TaskScreenState extends State<TaskScreen> {
     bool? confirmSubmit = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Inviare i dati?'),
-        content: Text('Hai completato $totalCollected task.\nVuoi concludere e inviare la missione al server?'),
+        title: const Text('Send the data?'),
+        content: Text('You have completed $totalCollected task.\nDo you want to complete and send the mission to the server?'),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('ANNULLA')),
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('CANCEL')),
           ElevatedButton(
             onPressed: () => Navigator.of(context).pop(true),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[700], foregroundColor: Colors.white),
-            child: const Text('CONFERMA E INVIA'),
+            child: const Text('CONFIRM AND SEND'),
           ),
         ],
       ),
@@ -426,7 +426,7 @@ class _TaskScreenState extends State<TaskScreen> {
               children: [
                 CircularProgressIndicator(),
                 SizedBox(height: 16),
-                Text("Invio dati al server in corso..."),
+                Text("Sending data to the server..."),
               ],
             ),
           ),
@@ -470,7 +470,7 @@ class _TaskScreenState extends State<TaskScreen> {
           // Consideriamo comunque completata la missione perché i sensori sono arrivati
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Missione completata (con avviso sul questionario)! 🚀'),
+              content: Text('Mission completed (with a note regarding the questionnaire)! 🚀'),
               backgroundColor: Colors.orange,
             ),
           );
@@ -514,7 +514,7 @@ class _TaskScreenState extends State<TaskScreen> {
       child: Scaffold(
         backgroundColor: Colors.grey[100],
         appBar: AppBar(
-          title: const Text("Raccolta Dati"),
+          title: const Text("Data Collection"),
           backgroundColor: Colors.white,
           foregroundColor: Colors.black,
           elevation: 0,
@@ -564,7 +564,7 @@ class _TaskScreenState extends State<TaskScreen> {
                       SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          "ATTENZIONE: Sei fuori dall'area consentita della campagna (Out of Bound)! Rientra nell'area per raccogliere i dati.",
+                          "WARNING: You are outside the permitted campaign area (Out of Bounds)! Return to the area to collect data.",
                           style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 13),
                         ),
                       ),
@@ -584,7 +584,7 @@ class _TaskScreenState extends State<TaskScreen> {
 
                       ...widget.sensors.map((sensor) {
                         final name = sensor['name'] ?? 'sensore';
-                        final instruction = sensor['instruction'] ?? 'Nessuna istruzione';
+                        final instruction = sensor['instruction'] ?? 'No istruction';
                         final timeInterval = sensor['timeInterval'] ?? 0;
                         final spaceInterval = sensor['spaceInterval'] ?? 0;
                         final maxReadings = sensor['maxReadings'] ?? 1;
@@ -619,7 +619,7 @@ class _TaskScreenState extends State<TaskScreen> {
                                         children: [
                                           Text(name.toUpperCase(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                                           if (timeConstraint.isNotEmpty || spaceConstraint.isNotEmpty)
-                                            Text("Vincoli: $timeConstraint$spaceConstraint", style: TextStyle(fontSize: 12, color: Colors.red[700])),
+                                            Text("Constraints: $timeConstraint$spaceConstraint", style: TextStyle(fontSize: 12, color: Colors.red[700])),
                                         ],
                                       ),
                                     ),
@@ -647,10 +647,10 @@ class _TaskScreenState extends State<TaskScreen> {
                                   ),
                                   label: Text(
                                       isCompleted
-                                          ? "Completato"
+                                          ? "Completed"
                                           : (!isReady
-                                          ? "In attesa vincoli..."
-                                          : (!_isWorkerInBounds() ? "Fuori Zona (Out of Bound)" : "Raccogli Dato"))
+                                          ? "Waiting for constraints..."
+                                          : (!_isWorkerInBounds() ? "Out of Bounds" : "Collect Data"))
                                   ),
                                   style: ElevatedButton.styleFrom(
                                     minimumSize: const Size(double.infinity, 45),
@@ -668,7 +668,7 @@ class _TaskScreenState extends State<TaskScreen> {
                                   const SizedBox(height: 16),
                                   const Divider(),
                                   const SizedBox(height: 8),
-                                  const Text("Dati acquisiti:", style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
+                                  const Text("Acquired data:", style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
                                   const SizedBox(height: 8),
                                   ...items.map((item) {
                                     DateTime dt = DateTime.parse(item['timestamp']);
@@ -686,12 +686,12 @@ class _TaskScreenState extends State<TaskScreen> {
                                         dense: true,
                                         leading: Icon(Icons.insert_drive_file, color: Colors.blue[400]),
                                         title: Text(payloadPath.split('/').last, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                        subtitle: Text("Ore: $ora", style: const TextStyle(fontSize: 12)),
+                                        subtitle: Text("Time: $ora", style: const TextStyle(fontSize: 12)),
                                         onTap: () => _openPreview(payloadPath),
                                         trailing: IconButton(
                                           icon: const Icon(Icons.delete_outline, color: Colors.red),
                                           onPressed: () => _deleteCollectedItem(name, item),
-                                          tooltip: "Elimina dato",
+                                          tooltip: "Delete data",
                                         ),
                                       ),
                                     );
@@ -718,7 +718,7 @@ class _TaskScreenState extends State<TaskScreen> {
                                   children: [
                                     Icon(Icons.help_outline, color: Colors.blue),
                                     SizedBox(width: 8),
-                                    Text("Rispondi alla domanda", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue)),
+                                    Text("Answer the question.", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue)),
                                   ],
                                 ),
                                 const SizedBox(height: 12),
@@ -727,7 +727,7 @@ class _TaskScreenState extends State<TaskScreen> {
                                 TextField(
                                   controller: _questionController,
                                   decoration: InputDecoration(
-                                    hintText: "Scrivi qui la tua risposta...",
+                                    hintText: "Write your answer here...",
                                     filled: true,
                                     fillColor: Colors.white,
                                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
@@ -759,7 +759,7 @@ class _TaskScreenState extends State<TaskScreen> {
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     ),
-                    child: const Text("INVIA DATI", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    child: const Text("SEND DATA", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                   ),
                 ),
               )
