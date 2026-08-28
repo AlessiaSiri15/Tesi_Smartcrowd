@@ -3,6 +3,8 @@ import 'dart:async';
 import '../../services/api_service.dart';
 import 'login_screen.dart';
 import 'edit_campagna_dialog.dart';
+import 'add_campaign_page.dart';
+
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({Key? key}) : super(key: key);
@@ -195,6 +197,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
           ],
+        ),
+        floatingActionButton: FloatingActionButton(
+          onPressed: () async {
+            // 1. Apriamo la pagina di creazione e aspettiamo che l'utente la chiuda
+            final result = await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => const AddCampaignPage()),
+            );
+
+            // 2. Se l'utente ha salvato con successo (restituisce true), ricarichiamo la lista dal server
+            if (result == true) {
+              _loadCampaigns();
+            }
+          },
+          backgroundColor: Colors.blue,
+          foregroundColor: Colors.white,
+          child: const Icon(Icons.add, size: 28),
         ),
       ),
     );

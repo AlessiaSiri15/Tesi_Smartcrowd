@@ -111,6 +111,58 @@ class ApiService {
         return false;
       }
     }
+
+
+  // --- CREAZIONE CAMPAGNA (MANAGER) ---
+  static Future<bool> createCampaign({
+    required String title,
+    required String description,
+    required String campaignType,
+    required String begin,
+    required String end,
+    required int buffer,
+    required int totalJobs,
+    required List<Map<String, dynamic>> sensors,
+    String? question,
+    List<dynamic>? geojsonCoordinates,
+  }) async {
+    final client = _getClient();
+    try {
+      final bodyData = {
+        "title": title,
+        "description": description,
+        "campaignType": campaignType,
+        "begin": begin,
+        "end": end,
+        "buffer": buffer,
+        "totalJobs": totalJobs,
+        "sensors": sensors,
+        if (question != null && question.isNotEmpty) "question": question,
+        "geojson": {
+          "type": "MultiPoint",
+          "coordinates": geojsonCoordinates ?? [],
+        }
+      };
+
+      print("📡 INVIO NUOVA CAMPAGNA: $bodyData");
+
+      final response = await client.post(
+        Uri.parse('$baseUrl/api/crowdsourcer/createCampaign'),
+        headers: _getHeaders(),
+        body: jsonEncode(bodyData),
+      );
+
+      print("📡 RISPOSTA CREATE CAMPAIGN: ${response.statusCode} - ${response.body}");
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return true;
+      }
+      return false;
+    } catch (e) {
+      print("❌ ERRORE NELLA CREAZIONE CAMPAGNA: $e");
+      return false;
+    }
+  }
   // --- SUBMIT MISSION (WORKER) ---
   static Future<void> submitMission({
     required String jobId,
