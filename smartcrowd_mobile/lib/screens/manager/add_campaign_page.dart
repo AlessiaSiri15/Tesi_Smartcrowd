@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../services/api_service.dart';
+import 'add_sensori.dart'; // Assicurati che il percorso sia corretto rispetto alla cartella
+import 'map_editor_page.dart'; // Assicurati che il percorso sia corretto rispetto alla cartella
 
 class AddCampaignPage extends StatefulWidget {
   const AddCampaignPage({super.key});
@@ -10,7 +12,9 @@ class AddCampaignPage extends StatefulWidget {
 }
 
 class _AddCampaignPageState extends State<AddCampaignPage> {
+  // CORRETTO: Tipizzato esplicitamente come FormState per far funzionare il validate()
   final GlobalKey<FormState> _formKey = GlobalKey();
+
   final _titoloController = TextEditingController();
   final _descrizioneController = TextEditingController();
   final _domandaController = TextEditingController();
@@ -21,25 +25,19 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
   String _tipoSelezionato = 'WorldWide';
   final List<String> _tipiDisponibili = [
     'WorldWide',
-    'NoPos',
-    'NoPosGeofenced',
-    'PositionRequired'
+    'No Pos',
+    'No Pos but Geofenced',
+    'Position Required'
   ];
 
-  int? _bufferSelezionato;
+  int? _bufferSelezionato = 100;
   DateTime? _dataInizio;
   DateTime? _dataFine;
   bool _isLoading = false;
 
-  // Lista di sensori predefinita o vuota da inviare al server
-  final List<Map<String, dynamic>> _sensori = [
-    {
-      "name": "Accelerometer",
-      "maxReadings": 3,
-      "timeInterval": 15,
-      "spaceInterval": 2
-    }
-  ];
+  // Liste dinamiche per la mappa e i sensori configurati dall'utente
+  List<dynamic> _listaPuntiMappa = [];
+  List<Map<String, dynamic>> _sensori = [];
 
   String _formattaTempoDaCifre(String valore) {
     final cifre = valore.replaceAll(RegExp(r'\D'), '');
@@ -95,6 +93,19 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
         return;
       }
 
+      // Validazione mappa obbligatoria se il tipo richiede geofence
+      bool isMapRequired = _tipoSelezionato == 'Position Required' || _tipoSelezionato == 'No Pos but Geofenced';
+      if (isMapRequired && _listaPuntiMappa.isEmpty) {
+        _showErrorSnackBar("Geolocation bounds polygon must have at least 3 points!");
+        return;
+      }
+
+      // Validazione sensori obbligatori
+      if (_sensori.isEmpty) {
+        _showErrorSnackBar("No sensors have been added!");
+        return;
+      }
+
       setState(() {
         _isLoading = true;
       });
@@ -105,11 +116,11 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
         campaignType: _tipoSelezionato,
         begin: _formattaData(_dataInizio),
         end: _formattaData(_dataFine),
-        buffer: _bufferSelezionato ?? 1,
-        totalJobs: int.tryParse(_numPosizioneController.text) ?? 5,
+        buffer: _bufferSelezionato ?? 100,
+        totalJobs: int.tryParse(_numPosizioneController.text) ?? 1,
         sensors: _sensori,
-        question: _domandaController.text.trim(),
-        geojsonCoordinates: [],
+        question: _domandaController.text.trim().isEmpty ? null : _domandaController.text.trim(),
+        geojsonCoordinates: _listaPuntiMappa,
       );
 
       if (!mounted) return;
@@ -119,7 +130,7 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
       });
 
       if (success) {
-        Navigator.pop(context, true); // Torna alla dashboard e ricarica
+        Navigator.pop(context, true); // Torna alla dashboard e ricarica la lista
       } else {
         _showErrorSnackBar("Failed to create campaign on server.");
       }
@@ -143,10 +154,12 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
 
   @override
   Widget build(BuildContext context) {
+    bool showMap = _tipoSelezionato == 'Position Required' || _tipoSelezionato == 'No Pos but Geofenced';
+
     return SafeArea(
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Create New Campaign', style: TextStyle(fontWeight: FontWeight.bold)),
+          title: const Text('Create a Campaign', style: TextStyle(fontWeight: FontWeight.bold)),
           backgroundColor: Colors.blue,
           foregroundColor: Colors.white,
         ),
@@ -158,20 +171,20 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
               children: [
                 TextFormField(
                   controller: _titoloController,
-                  decoration: const InputDecoration(labelText: 'Title *', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(labelText: 'Campaign title *', border: OutlineInputBorder()),
                   validator: (v) => v == null || v.trim().isEmpty ? 'Enter a title' : null,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 TextFormField(
                   controller: _descrizioneController,
-                  maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'Description *', border: OutlineInputBorder()),
+                  maxLines: 4,
+                  decoration: const InputDecoration(labelText: 'Campaign description *', border: OutlineInputBorder()),
                   validator: (v) => v == null || v.trim().isEmpty ? 'Enter a description' : null,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
                   value: _tipoSelezionato,
-                  decoration: const InputDecoration(labelText: 'Campaign Type *', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(labelText: 'Campaign type *', border: OutlineInputBorder()),
                   items: _tipiDisponibili.map((String tipo) {
                     return DropdownMenuItem<String>(
                       value: tipo,
@@ -180,13 +193,13 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
                   }).toList(),
                   onChanged: (v) => setState(() => _tipoSelezionato = v!),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 Row(
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
                         icon: const Icon(Icons.calendar_today),
-                        label: Text("Start *: ${_dataInizio != null ? _formattaData(_dataInizio).substring(0, 10) : 'Select'}"),
+                        label: Text("Start: ${_dataInizio != null ? _formattaData(_dataInizio).substring(0, 10) : 'Select'}"),
                         onPressed: () => _selezionaData(context, true),
                       ),
                     ),
@@ -194,44 +207,65 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
                     Expanded(
                       child: OutlinedButton.icon(
                         icon: const Icon(Icons.calendar_today),
-                        label: Text("End *: ${_dataFine != null ? _formattaData(_dataFine).substring(0, 10) : 'Select'}"),
+                        label: Text("End: ${_dataFine != null ? _formattaData(_dataFine).substring(0, 10) : 'Select'}"),
                         onPressed: () => _selezionaData(context, false),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
-                TextFormField(
-                  controller: _bufferTextController,
-                  readOnly: true,
-                  decoration: const InputDecoration(
-                      labelText: 'Buffer *',
-                      border: OutlineInputBorder(),
-                      suffixIcon: Icon(Icons.arrow_drop_down)),
-                  validator: (v) => _bufferSelezionato == null ? 'Select a buffer' : null,
-                  onTap: () async {
-                    final val = await showDialog<int>(
-                        context: context,
-                        builder: (bc) => AlertDialog(
-                          title: const Text('Select Buffer'),
-                          content: SizedBox(
-                              width: double.maxFinite,
-                              height: 200,
-                              child: ListView.builder(
-                                  itemCount: 5,
-                                  itemBuilder: (c, i) => ListTile(
-                                      title: Text('${(i + 1) * 10} km'),
-                                      onTap: () => Navigator.pop(bc, (i + 1) * 10)))),
-                        ));
-                    if (val != null) {
-                      setState(() {
-                        _bufferSelezionato = val;
-                        _bufferTextController.text = '$val km';
-                      });
+                const SizedBox(height: 16),
+
+                // SEZIONE MAPPA (Visibile solo se Pos o NoPosGeofenced)
+                if (showMap) ...[
+                  ElevatedButton.icon(
+                    icon: const Icon(Icons.map),
+                    style: ElevatedButton.styleFrom(backgroundColor: Colors.grey[200], foregroundColor: Colors.black87),
+                    onPressed: () async {
+                      final result = await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => MapEditorPage(initialBounds: _listaPuntiMappa),
+                        ),
+                      );
+                      if (result != null) {
+                        setState(() => _listaPuntiMappa = result);
+                      }
+                    },
+                    label: Text(_listaPuntiMappa.isEmpty ? "Set Geolocation bounds *" : "${_listaPuntiMappa.length} points saved"),
+                  ),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<int>(
+                    value: _bufferSelezionato,
+                    decoration: const InputDecoration(labelText: 'Buffer (km)', border: OutlineInputBorder()),
+                    items: [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000].map((int buf) {
+                      return DropdownMenuItem<int>(
+                        value: buf,
+                        child: Text('$buf km'),
+                      );
+                    }).toList(),
+                    onChanged: (v) => setState(() => _bufferSelezionato = v),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+
+                // SEZIONE SENSORI
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.sensors),
+                  style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+                  label: Text(_sensori.isEmpty ? 'Add Sensors *' : '${_sensori.length} Sensors added'),
+                  onPressed: () async {
+                    final risultato = await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => AddSensoriPage(initialSensori: _sensori),
+                      ),
+                    );
+                    if (risultato is List<Map<String, dynamic>>) {
+                      setState(() => _sensori = risultato);
                     }
                   },
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 TextFormField(
                   controller: _tempoController,
                   keyboardType: TextInputType.number,
@@ -242,31 +276,27 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
                       return TextEditingValue(text: f, selection: TextSelection.collapsed(offset: f.length));
                     })
                   ],
-                  decoration: const InputDecoration(labelText: 'Time (hh:mm:ss) *', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(labelText: 'Time to Complete (hh:mm:ss) *', border: OutlineInputBorder()),
                   validator: (v) {
                     if (v == null || v.trim().isEmpty) return 'Enter required time';
                     if (_parseTempoInSecondi(v) == null) return 'Invalid format';
                     return null;
                   },
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 TextFormField(
                   controller: _numPosizioneController,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Number of Positions *', border: OutlineInputBorder()),
-                  validator: (v) {
-                    if (v == null || v.trim().isEmpty) return 'Enter number of positions';
-                    if (int.tryParse(v) == null) return 'Enter a valid number';
-                    return null;
-                  },
+                  decoration: const InputDecoration(labelText: 'Number of positions *', border: OutlineInputBorder()),
+                  validator: (v) => v == null || v.trim().isEmpty ? 'Enter number of positions' : null,
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 TextFormField(
                   controller: _domandaController,
-                  keyboardType: TextInputType.text,
+                  maxLines: 2,
                   decoration: const InputDecoration(labelText: 'Question (Optional)', border: OutlineInputBorder()),
                 ),
-                const SizedBox(height: 35),
+                const SizedBox(height: 30),
                 ElevatedButton(
                   onPressed: _isLoading ? null : _salvaCampagna,
                   style: ElevatedButton.styleFrom(
@@ -279,7 +309,7 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
                     height: 20,
                     child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                   )
-                      : const Text('Save Campaign', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      : const Text('Add campaign', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 ),
               ],
             ),
