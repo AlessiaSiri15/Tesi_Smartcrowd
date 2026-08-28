@@ -163,6 +163,80 @@ class ApiService {
       return false;
     }
   }
+
+  // --- RECUPERO JOBS DI UNA CAMPAGNA (MANAGER) ---
+  static Future<Map<String, dynamic>> getJobs(String campaignId) async {
+    final client = _getClient();
+    try {
+      final response = await client.get(
+        Uri.parse('$baseUrl/api/crowdsourcer/getJobs?campaignId=$campaignId'),
+        headers: _getHeaders(),
+      );
+
+      print("📡 RISPOSTA GET JOBS: ${response.statusCode} - ${response.body}");
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data is Map<String, dynamic> ? data : {};
+      }
+      return {};
+    } catch (e) {
+      print("❌ ERRORE NEL RECUPERO JOBS: $e");
+      return {};
+    }
+  }
+  // --- RECUPERO DATI SENSORI DI UN JOB (MANAGER) ---
+  static Future<List<dynamic>> getSensorData(String jobId) async {
+    final client = _getClient();
+    try {
+      final response = await client.get(
+        Uri.parse('$baseUrl/api/crowdsourcer/getSensorData?jobId=$jobId'),
+        headers: _getHeaders(),
+      );
+
+      print("📡 RISPOSTA GET SENSOR DATA: ${response.statusCode} - ${response.body}");
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data is List) {
+          return data;
+        }
+      }
+      return [];
+    } catch (e) {
+      print("❌ ERRORE NEL RECUPERO SENSOR DATA: $e");
+      return [];
+    }
+  }
+
+
+  // --- VALUTAZIONE JOB (MANAGER) ---
+  static Future<bool> rateJob({
+    required String jobId,
+    required bool promote, // true se approvato, false se rifiutato/fallito
+    String? comment,
+  }) async {
+    final client = _getClient();
+    try {
+      final response = await client.post(
+        Uri.parse('$baseUrl/api/crowdsourcer/rateJob'),
+        headers: _getHeaders(),
+        body: jsonEncode({
+          "jobId": jobId,
+          "promote": promote,
+          if (comment != null) "comment": comment,
+        }),
+      );
+
+      print("📡 RISPOSTA RATE JOB: ${response.statusCode} - ${response.body}");
+      return response.statusCode == 200;
+    } catch (e) {
+      print("❌ ERRORE NELLA VALUTAZIONE DEL JOB: $e");
+      return false;
+    }
+  }
+
+
   // --- SUBMIT MISSION (WORKER) ---
   static Future<void> submitMission({
     required String jobId,

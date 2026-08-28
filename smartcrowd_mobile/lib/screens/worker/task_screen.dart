@@ -7,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../services/offline_cache_service.dart';
 import '../../widgets/media_preview_dialogs.dart';
 import '../../services/sensor_service.dart';
 import '../../services/api_service.dart';
@@ -61,7 +62,10 @@ class _TaskScreenState extends State<TaskScreen> {
   void _initCollectedDataStructure() {
     for (var sensor in widget.sensors) {
       final name = sensor['name'] ?? 'sensor';
-      _collectedData[name] = [];
+      // Recuperiamo i dati salvati in precedenza nella cache locale di Hive per questo job e sensore
+      List<dynamic> localItems = OfflineCacheService.getLocalReadings("${widget.jobId}_$name");
+
+      _collectedData[name] = localItems.map((e) => Map<String, dynamic>.from(e)).toList();
     }
   }
 
@@ -257,7 +261,9 @@ class _TaskScreenState extends State<TaskScreen> {
           'lng': _currentPosition!.longitude,
           'payload': savedFilePath,
         };
-
+        // --- SALVATAGGIO TEMPORANEO IN LOCALE (CACHE) ---
+        await OfflineCacheService.saveReadingLocally("${widget.jobId}_$name", newRecord);
+        // ------------------------------------------------
         setState(() {
           _collectedData[name]?.add(newRecord);
         });
@@ -352,6 +358,11 @@ class _TaskScreenState extends State<TaskScreen> {
   }
 
   void _showTimeoutDialog() {
+    // --- PULIZIA CACHE LOCALE (Tempo scaduto, missione fallita/annullata) ---
+    for (var sensor in widget.sensors) {
+      final name = sensor['name'] ?? 'sensor';
+      OfflineCacheService.clearLocalReadings("${widget.jobId}_$name");
+    }
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -430,7 +441,12 @@ class _TaskScreenState extends State<TaskScreen> {
         collectedData: _collectedData,
         answer: _questionController.text,
       );
-
+      // --- PULIZIA CACHE LOCALE (Sincronizzazione completata) ---
+      for (var sensor in widget.sensors) {
+        final name = sensor['name'] ?? 'sensor';
+        await OfflineCacheService.clearLocalReadings("${widget.jobId}_$name");
+      }
+      // ---------------------------------------------------------
       if (!mounted) return;
       Navigator.of(context).pop(); // Chiude il caricamento
 
@@ -533,6 +549,28 @@ class _TaskScreenState extends State<TaskScreen> {
         body: SafeArea(
           child: Column(
             children: [
+              if (!_isWorkerInBounds())
+                Container(
+                  margin: const EdgeInsets.only(bottom: 20),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red[50],
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.red, width: 1.5),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.warning, color: Colors.red),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          "ATTENZIONE: Sei fuori dall'area consentita della campagna (Out of Bound)! Rientra nell'area per raccogliere i dati.",
+                          style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(20.0),
@@ -598,12 +636,26 @@ class _TaskScreenState extends State<TaskScreen> {
                                 const SizedBox(height: 16),
 
                                 ElevatedButton.icon(
-                                  onPressed: (isCompleted || !isReady) ? null : () => _executeTask(sensor),
-                                  icon: Icon(isCompleted ? Icons.check : (!isReady ? Icons.hourglass_bottom : Icons.add_circle_outline)),
-                                  label: Text(isCompleted ? "Completato" : (!isReady ? "In attesa vincoli..." : "Raccogli Dato")),
+                                  // Se è completato, non è pronto, OPPURE È FUORI ZONA, disabilitiamo il bottone!
+                                  onPressed: (isCompleted || !isReady || !_isWorkerInBounds()) ? null : () => _executeTask(sensor),
+                                  icon: Icon(
+                                    isCompleted
+                                        ? Icons.check
+                                        : (!isReady
+                                        ? Icons.hourglass_bottom
+                                        : (!_isWorkerInBounds() ? Icons.location_off : Icons.add_circle_outline)),
+                                  ),
+                                  label: Text(
+                                      isCompleted
+                                          ? "Completato"
+                                          : (!isReady
+                                          ? "In attesa vincoli..."
+                                          : (!_isWorkerInBounds() ? "Fuori Zona (Out of Bound)" : "Raccogli Dato"))
+                                  ),
                                   style: ElevatedButton.styleFrom(
                                     minimumSize: const Size(double.infinity, 45),
-                                    backgroundColor: isCompleted ? Colors.green : Colors.blue[700],
+                                    // Se è fuori zona diventa grigio, se è completato verde, altrimenti blu
+                                    backgroundColor: !_isWorkerInBounds() ? Colors.grey : (isCompleted ? Colors.green : Colors.blue[700]),
                                     foregroundColor: Colors.white,
                                     disabledBackgroundColor: Colors.grey[300],
                                     disabledForegroundColor: Colors.grey[600],
@@ -716,5 +768,49 @@ class _TaskScreenState extends State<TaskScreen> {
         ),
       ),
     );
+  }
+  // Metodo per verificare se il worker è dentro l'area consentita (Poligono + Buffer)
+  bool _isWorkerInBounds() {
+    // Se non abbiamo ancora agganciato il GPS, per sicurezza blocchiamo o lasciamo passare temporaneamente
+    if (_currentPosition == null) return true;
+
+    // Leggiamo il buffer dal JSON della campagna (di default 0 metri se non specificato)
+    var bufferRaw = widget.campaignData['buffer'];
+    double bufferMeters = bufferRaw != null ? double.tryParse(bufferRaw.toString()) ?? 0.0 : 0.0;
+
+    // Recuperiamo le coordinate del GeoJSON salvate nella campagna
+    var geojson = widget.campaignData['geojson'];
+    if (geojson == null || geojson['coordinates'] == null) {
+      return true; // Se non ci sono restrizioni geografiche definite, passa liberamente
+    }
+
+    List<dynamic> coordinates = geojson['coordinates'];
+    if (coordinates.isEmpty) return true;
+
+    // Controlliamo se la posizione attuale è vicina ad almeno uno dei punti del MultiPoint + il buffer
+    for (var point in coordinates) {
+      if (point is List && point.length >= 2) {
+        double targetLng = double.tryParse(point[0].toString()) ?? 0.0;
+        double targetLat = double.tryParse(point[1].toString()) ?? 0.0;
+
+        // Calcoliamo la distanza in metri tra la posizione attuale e il punto della campagna
+        double distanceInMeters = Geolocator.distanceBetween(
+          _currentPosition!.latitude,
+          _currentPosition!.longitude,
+          targetLat,
+          targetLng,
+        );
+
+        // Se la distanza è inferiore o uguale alla tolleranza (distanza standard di geofencing + buffer), siamo dentro!
+        // (Di solito un punto base ha una tolleranza nativa minima di 20-50m + il buffer inserito)
+        double allowedDistance = 50.0 + bufferMeters;
+
+        if (distanceInMeters <= allowedDistance) {
+          return true; // Trovato almeno un punto valido, il worker è nell'area!
+        }
+      }
+    }
+
+    return false; // Nessun punto rientra nel raggio: OUT OF BOUND!
   }
 }

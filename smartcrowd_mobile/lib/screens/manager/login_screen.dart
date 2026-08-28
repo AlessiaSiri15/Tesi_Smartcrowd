@@ -6,7 +6,7 @@ class LoginScreen extends StatefulWidget {
   const LoginScreen({Key? key}) : super(key: key);
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  State createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends State<LoginScreen> {
@@ -25,7 +25,6 @@ class _LoginScreenState extends State<LoginScreen> {
       _errorMessage = null;
     });
 
-    // Validazione base dei campi
     if (username.isEmpty || password.isEmpty) {
       setState(() {
         _errorMessage = "Fill in all the fields to log in.";
@@ -38,7 +37,6 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      // Chiamata all'ApiService unificato per autenticarsi sul server MongoDB del professore
       bool success = await ApiService.login(username, password);
 
       if (!mounted) return;
@@ -48,7 +46,6 @@ class _LoginScreenState extends State<LoginScreen> {
       });
 
       if (success) {
-        // LOGIN RIUSCITO SUL SERVER
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text("Access granted!"),
@@ -56,13 +53,11 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         );
 
-        // Navigazione alla Dashboard del manager
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (context) => const DashboardScreen()),
         );
       } else {
-        // CREDENZIALI ERRATE O FALLITE
         setState(() {
           _errorMessage = "Incorrect username or password.";
         });
@@ -87,6 +82,12 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.grey[200],
+      // AGGIUNTO L'APPBAR PER MOSTRARE LA FRECCIA INDIETRO AUTOMATICA
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        iconTheme: const IconThemeData(color: Colors.black),
+      ),
       body: Center(
         child: SingleChildScrollView(
           child: Container(

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'screens/welcome_screen.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
 // Classe per bypassare i controlli SSL in ambiente di sviluppo locale
 class MyHttpOverrides extends HttpOverrides {
@@ -17,7 +18,9 @@ void main() async {
 
   // Applica l'override globale per permettere chiamate HTTPS verso localhost/mkcert
   HttpOverrides.global = MyHttpOverrides();
-
+// --- 2. INIZIALIZZA HIVE E APRI LA SCATOLA LOCALE ---
+  await Hive.initFlutter();
+  await Hive.openBox('offline_sensor_cache');
   runApp(const SmartCrowdApp());
 }
 

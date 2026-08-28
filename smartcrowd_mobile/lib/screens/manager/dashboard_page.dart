@@ -182,10 +182,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             padding: const EdgeInsets.only(top: 8.0),
                             child: Text(description, maxLines: 2, overflow: TextOverflow.ellipsis),
                           ),
-                          // Inseriamo l'icona della matita nel trailing del ListTile
-                          trailing: IconButton(
-                            icon: const Icon(Icons.edit, color: Colors.blue),
-                            onPressed: () => _apriDialogModifica(campagna),
+                          // Affianchiamo il pallino e la matita nel trailing
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildCampaignStatusBadge(campagna), // Il pallino colorato
+                              const SizedBox(width: 8),
+                              IconButton(
+                                icon: const Icon(Icons.edit, color: Colors.blue),
+                                onPressed: () => _apriDialogModifica(campagna),
+                              ),
+                            ],
                           ),
                           onTap: () {
                             Navigator.push(
@@ -193,7 +200,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               MaterialPageRoute(
                                 builder: (context) => CampaignDetailPage(campaign: campagna),
                               ),
-                            );                         },
+                            );
+                          },
                         ),
                       );
                     },
@@ -221,6 +229,51 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: const Icon(Icons.add, size: 28),
         ),
       ),
+    );
+  }
+  // Metodo per calcolare il pallino di stato basato su date e contatori dei job
+  Widget _buildCampaignStatusBadge(Map<String, dynamic> campaign) {
+    DateTime now = DateTime.now();
+    DateTime? begin = campaign['begin'] != null ? DateTime.parse(campaign['begin']) : null;
+    DateTime? end = campaign['end'] != null ? DateTime.parse(campaign['end']) : null;
+
+    int totalJobs = campaign['totalJobs'] ?? 0;
+    int completedJobs = campaign['completedJobs'] ?? 0;
+
+    Color badgeColor = Colors.grey;
+    String statusText = "Unknown";
+
+    // 1. Controlliamo se è scaduta (la data odierna è successiva alla data di fine 'end')
+    if (end != null && now.isAfter(end)) {
+      badgeColor = Colors.red;
+      statusText = "Expired";
+    }
+    // 2. Controlliamo se è completata (tutti i job previsti sono stati completati, se ce ne sono)
+    else if (totalJobs > 0 && completedJobs >= totalJobs) {
+      badgeColor = Colors.blue;
+      statusText = "Completed";
+    }
+    // 3. Controlliamo se non è ancora iniziata (la data odierna è precedente a 'begin')
+    else if (begin != null && now.isBefore(begin)) {
+      badgeColor = Colors.orange;
+      statusText = "Upcoming";
+    }
+    // 4. Altrimenti è considerata Attiva
+    else {
+      badgeColor = Colors.green;
+      statusText = "Active";
+    }
+
+    return Tooltip(
+        message: statusText,
+        child: Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            color: badgeColor,
+            shape: BoxShape.circle,
+          ),
+        ),
     );
   }
 }
