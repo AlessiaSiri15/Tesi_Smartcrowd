@@ -21,6 +21,7 @@ void main() async {
 // --- 2. INIZIALIZZA HIVE E APRI LA SCATOLA LOCALE ---
   await Hive.initFlutter();
   await Hive.openBox('offline_sensor_cache');
+  await Hive.openBox('user_prefs_box');
   runApp(const SmartCrowdApp());
 }
 

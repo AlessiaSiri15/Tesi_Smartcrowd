@@ -2,6 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>LSApplicationQueriesSchemes</key>
+    <array>
+        <string>https</string>
+        <string>http</string>
+    </array>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>This app requires access to the microphone for audio sensor data collection.</string>
+    <key>LSApplicationQueriesSchemes</key>
+    <array>
+        <string>https</string>
+        <string>http</string>
+    </array>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>This app needs your location.</string>
     <key>NSCameraUsageDescription</key>

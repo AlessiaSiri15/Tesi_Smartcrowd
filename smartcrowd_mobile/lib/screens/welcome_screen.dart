@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'worker/qr_scanner_screen.dart';
 import 'worker/mission_details_screen.dart';
 import 'manager/login_screen.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({Key? key}) : super(key: key);
@@ -10,6 +12,37 @@ class WelcomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        actions: [
+          // --- ICONA PER APRIRE IL TASK DI MICROWORKERS ---
+          IconButton(
+            icon: const Icon(Icons.history, color: Colors.black87, size: 28),
+            tooltip: 'Microworkers Tasks',
+            onPressed: () async {
+              final Uri url = Uri.parse('https://www.microworkers.com/worker_start.php');
+              try {
+                // Proviamo ad aprirlo direttamente forzando l'applicazione esterna
+                bool launched = await launchUrl(
+                  url,
+                  mode: LaunchMode.externalApplication,
+                );
+
+                if (!launched) {
+                  print("❌ Impossibile lanciare l'URL direttamente");
+                }
+              } catch (e) {
+                print("❌ Errore eccezione apertura link: $e");
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Error: $e')),
+                );
+              }
+            },
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
