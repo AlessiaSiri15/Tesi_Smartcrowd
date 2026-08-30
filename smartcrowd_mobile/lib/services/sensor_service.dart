@@ -80,20 +80,20 @@ class SensorService {
       builder: (context) => StatefulBuilder(
         builder: (context, setStateDialog) {
           return AlertDialog(
-            title: const Text('Registrazione Audio'),
+            title: const Text('Audio Recording'),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(isRecording ? Icons.mic : Icons.mic_none, size: 50, color: isRecording ? Colors.red : Colors.grey),
                 const SizedBox(height: 16),
-                Text(isRecording ? "Registrazione in corso..." : "Premi per iniziare"),
+                Text(isRecording ? "Recording in progress..." : "Press to start"),
               ],
             ),
             actions: [
               if (!isRecording)
                 TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('ANNULLA')
+                    child: const Text('CANCEL')
                 ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(backgroundColor: isRecording ? Colors.red : Colors.blue),

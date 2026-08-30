@@ -114,7 +114,6 @@ class _JobDataDialogState extends State<JobDataDialog> {
 
     final campaignSensors = widget.campaign['sensors'] as List<dynamic>? ?? [];
 
-    // Corretto il tipo di ritorno della mappa vuota per il firstWhere
     final sensorReq = campaignSensors.firstWhere(
           (cs) => cs['name'] == name,
       orElse: () => <String, dynamic>{},
@@ -129,6 +128,13 @@ class _JobDataDialogState extends State<JobDataDialog> {
     }
 
     final LatLng center = locations.isNotEmpty ? locations.first : const LatLng(44.8015, 10.3279);
+
+    // Controlliamo se il sensore è multimediale (es. photo, image, audio, video)
+    final lowerName = name.toLowerCase();
+    final bool isMediaSensor = lowerName.contains('photo') ||
+        lowerName.contains('image') ||
+        lowerName.contains('audio') ||
+        lowerName.contains('video');
 
     return Card(
       elevation: 3,
@@ -159,7 +165,6 @@ class _JobDataDialogState extends State<JobDataDialog> {
                       ),
                       PolylineLayer(
                         polylines: [
-                          // Forzato il cast esplicito a List per evitare conflitti di tipo
                           Polyline(points: List.from(locations), strokeWidth: 4, color: Colors.blue),
                         ],
                       ),
@@ -178,26 +183,44 @@ class _JobDataDialogState extends State<JobDataDialog> {
 
             const SizedBox(height: 10),
 
-            ...readings.map((r) {
-              final payload = r['payload'];
-              return Container(
-                width: double.infinity,
-                alignment: Alignment.centerLeft,
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Colors.black12))),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text("Timestamp: ${r['timestamp'] ?? ''}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                    const SizedBox(height: 4),
-                    if (payload is Map)
-                      ...payload.entries.map((entry) => Text("${entry.key}: ${entry.value}", style: const TextStyle(fontSize: 13)))
-                    else
-                      Text("Payload: $payload", style: const TextStyle(fontSize: 13)),
+            // SE IL SENSORE È MULTIMEDIALE, EVITIAMO DI MOSTRARE IL PAYLOAD GREZZO
+            if (isMediaSensor)
+              Container(
+                padding: const EdgeInsets.all(10),
+                alignment: Alignment.center,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: const [
+                    Icon(Icons.perm_media, color: Colors.grey),
+                    SizedBox(width: 8),
+                    Text(
+                      "Media content (Payload hidden)",
+                      style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: Colors.grey),
+                    ),
                   ],
                 ),
-              );
-            }),
+              )
+            else
+              ...readings.map((r) {
+                final payload = r['payload'];
+                return Container(
+                  width: double.infinity,
+                  alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Colors.black12))),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text("Timestamp: ${r['timestamp'] ?? ''}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                      const SizedBox(height: 4),
+                      if (payload is Map)
+                        ...payload.entries.map((entry) => Text("${entry.key}: ${entry.value}", style: const TextStyle(fontSize: 13)))
+                      else
+                        Text("Payload: $payload", style: const TextStyle(fontSize: 13)),
+                    ],
+                  ),
+                );
+              }),
 
             const SizedBox(height: 14),
 
@@ -209,7 +232,6 @@ class _JobDataDialogState extends State<JobDataDialog> {
                   foregroundColor: Colors.white,
                 ),
                 onPressed: () async {
-                  // Chiamiamo il nostro servizio pulito
                   await DownloadService.downloadSensorCsv(
                     sensorName: name,
                     readings: readings,
