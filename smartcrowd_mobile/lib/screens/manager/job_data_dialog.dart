@@ -1,9 +1,11 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../../services/api_service.dart';
 import '../../services/download_service.dart';
-
+import '../../services/media_service.dart';
+import 'media_dialog_helper.dart';
 class JobDataDialog extends StatefulWidget {
   final Map<String, dynamic> job;
   final Map<String, dynamic> campaign;
@@ -115,8 +117,8 @@ class _JobDataDialogState extends State<JobDataDialog> {
     final campaignSensors = widget.campaign['sensors'] as List<dynamic>? ?? [];
 
     final sensorReq = campaignSensors.firstWhere(
-          (cs) => cs['name'] == name,
-      orElse: () => <String, dynamic>{},
+            (cs) => cs['name'] == name,
+        orElse: () => <String, dynamic>{}
     );
     final int maxReadings = sensorReq['maxReadings'] ?? readings.length;
 
@@ -129,12 +131,11 @@ class _JobDataDialogState extends State<JobDataDialog> {
 
     final LatLng center = locations.isNotEmpty ? locations.first : const LatLng(44.8015, 10.3279);
 
-    // Controlliamo se il sensore è multimediale (es. photo, image, audio, video)
-    final lowerName = name.toLowerCase();
-    final bool isMediaSensor = lowerName.contains('photo') ||
-        lowerName.contains('image') ||
-        lowerName.contains('audio') ||
-        lowerName.contains('video');
+    final bool isMediaSensor = ["Audio", "Video", "Photo"].contains(name) ||
+        name.toLowerCase().contains('audio') ||
+        name.toLowerCase().contains('video') ||
+        name.toLowerCase().contains('photo') ||
+        name.toLowerCase().contains('image');
 
     return Card(
       elevation: 3,
@@ -183,44 +184,44 @@ class _JobDataDialogState extends State<JobDataDialog> {
 
             const SizedBox(height: 10),
 
-            // SE IL SENSORE È MULTIMEDIALE, EVITIAMO DI MOSTRARE IL PAYLOAD GREZZO
-            if (isMediaSensor)
-              Container(
-                padding: const EdgeInsets.all(10),
-                alignment: Alignment.center,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: const [
-                    Icon(Icons.perm_media, color: Colors.grey),
-                    SizedBox(width: 8),
-                    Text(
-                      "Media content (Payload hidden)",
-                      style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: Colors.grey),
-                    ),
-                  ],
-                ),
-              )
-            else
-              ...readings.map((r) {
-                final payload = r['payload'];
+            ...readings.map((r) {
+              final payload = r['payload'];
+
+              if (isMediaSensor) {
                 return Container(
                   width: double.infinity,
-                  alignment: Alignment.centerLeft,
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Colors.black12))),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text("Timestamp: ${r['timestamp'] ?? ''}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                      const SizedBox(height: 4),
-                      if (payload is Map)
-                        ...payload.entries.map((entry) => Text("${entry.key}: ${entry.value}", style: const TextStyle(fontSize: 13)))
-                      else
-                        Text("Payload: $payload", style: const TextStyle(fontSize: 13)),
-                    ],
+                  margin: const EdgeInsets.symmetric(vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.grey[200],
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey.shade300),
+                  ),
+                  child: ListTile(
+                    onTap: () {
+                      MediaDialogHelper.show(context, name, payload);
+                    },
                   ),
                 );
-              }),
+              }
+
+              return Container(
+                width: double.infinity,
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Colors.black12))),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text("Timestamp: ${r['timestamp'] ?? ''}", style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                    const SizedBox(height: 4),
+                    if (payload is Map)
+                      ...payload.entries.map((entry) => Text("${entry.key}: ${entry.value}", style: const TextStyle(fontSize: 13)))
+                    else
+                      Text("Payload: $payload", style: const TextStyle(fontSize: 13)),
+                  ],
+                ),
+              );
+            }),
 
             const SizedBox(height: 14),
 
@@ -228,19 +229,108 @@ class _JobDataDialogState extends State<JobDataDialog> {
               width: double.infinity,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green.shade700,
+                  backgroundColor: isMediaSensor ? Colors.blue.shade700 : Colors.green.shade700,
                   foregroundColor: Colors.white,
                 ),
                 onPressed: () async {
-                  await DownloadService.downloadSensorCsv(
-                    sensorName: name,
-                    readings: readings,
-                  );
+                  if (isMediaSensor && readings.isNotEmpty) {
+                    final payload = readings.first['payload'];
+
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text("Download di $name in corso...")),
+                    );
+
+                    final File? downloadedFile = await MediaService.downloadAndSaveMedia(
+                      sensorName: name,
+                      payloadId: payload,
+                    );
+
+                    if (!context.mounted) return;
+                    if (downloadedFile != null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text("File salvato in: ${downloadedFile.path}")),
+                      );
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text("Errore durante il download del file.")),
+                      );
+                    }
+                  } else {
+                    await DownloadService.downloadSensorCsv(
+                      sensorName: name,
+                      readings: readings,
+                    );
+                  }
                 },
-                child: const Text("DOWNLOAD DATA", style: TextStyle(fontWeight: FontWeight.bold)),
+                child: Text(
+                  isMediaSensor ? "DOWNLOAD ${name.toUpperCase()}" : "DOWNLOAD DATA (CSV)",
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  void _showMediaDialog(BuildContext context, String sensorName, dynamic payload) {
+    final String mediaUrl = MediaService.getMediaUrl(sensorName: sensorName, payloadId: payload);
+    final String lowerName = sensorName.toLowerCase();
+
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(sensorName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 10),
+
+              if (lowerName.contains('photo') || lowerName.contains('image'))
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 350),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.network(
+                      mediaUrl,
+                      fit: BoxFit.contain,
+                      loadingBuilder: (context, child, loadingProgress) {
+                        if (loadingProgress == null) return child;
+                        return const Center(child: CircularProgressIndicator());
+                      },
+                      errorBuilder: (context, error, stackTrace) => const Padding(
+                        padding: EdgeInsets.all(8.0),
+                        child: Text(
+                          "Impossibile caricare l'immagine dal server.",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.red, fontSize: 12),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.all(8.0),
+                  child: SelectableText(
+                    "URL del file multimediale:\n$mediaUrl",
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 12, color: Colors.blue),
+                  ),
+                ),
+
+              const SizedBox(height: 20),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text("CLOSE"),
+              ),
+            ],
+          ),
         ),
       ),
     );
