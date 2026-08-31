@@ -1,7 +1,8 @@
 import 'dart:io';
-
+import 'package:better_player_plus/better_player_plus.dart';
 import 'package:flutter/material.dart';
-import 'package:video_player/video_player.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:http/http.dart' as http;
 import 'package:audioplayers/audioplayers.dart';
 import '../../services/api_service.dart';
 import '../../services/media_service.dart';
@@ -30,9 +31,8 @@ class _MediaDialogContentState extends State<_MediaDialogContent> {
   late String _lowerName;
   bool _isLoading = true;
 
-  // Controller per Video
-  VideoPlayerController? _videoController;
-  bool _isVideoInitialized = false;
+  // Controller per BetterPlayer (Video)
+  BetterPlayerController? _betterPlayerController;
 
   // Controller per Audio
   final AudioPlayer _audioPlayer = AudioPlayer();
@@ -41,31 +41,58 @@ class _MediaDialogContentState extends State<_MediaDialogContent> {
   @override
   void initState() {
     super.initState();
+
     _lowerName = widget.sensorName.toLowerCase();
-    _mediaUrl = MediaService.getMediaUrl(sensorName: widget.sensorName, payloadId: widget.payload);
-    _initMediaStream();
+    _mediaUrl = MediaService.getMediaUrl(
+      sensorName: widget.sensorName,
+      payloadId: widget.payload.toString(),
+    );
+
+    // Se è un video, scarichiamo il file locale passando l'header Range e il cookie
+    if (_lowerName.contains('video')) {
+      _initVideoFile();
+    } else {
+      // Per foto e audio non serve il download preliminare
+      _isLoading = false;
+    }
   }
 
-  Future<void> _initMediaStream() async {
-    if (_lowerName.contains('video')) {
-      final headers = MediaService.getAuthHeaders();
+  Future<void> _initVideoFile() async {
+    try {
+      // Usiamo l'URL corretto con il prefisso /api/
+      final url = Uri.parse("${ApiService.baseUrl}/api/crowdsourcer/getVideo?id=${widget.payload}");
 
-      _videoController = VideoPlayerController.networkUrl(
-        Uri.parse(_mediaUrl),
-        httpHeaders: headers,
-      )..initialize().then((_) {
-        if (mounted) {
-          setState(() {
-            _isVideoInitialized = true;
-            _isLoading = false;
-          });
-          _videoController?.play();
-        }
-      }).catchError((error) {
-        print("❌ Errore streaming video: $error");
-        if (mounted) setState(() => _isLoading = false);
-      });
-    } else {
+      // Recuperiamo gli header di autenticazione e aggiungiamo il Range richiesto dal server
+      Map<String, String> headers = ApiService.getAuthHeaders();
+      headers['Range'] = 'bytes=0-999999999';
+
+      final response = await http.get(url, headers: headers);
+
+      if (response.statusCode == 200 || response.statusCode == 206) {
+        final tempDir = await getTemporaryDirectory();
+        final file = File('${tempDir.path}/${widget.payload}.mp4');
+        await file.writeAsBytes(response.bodyBytes);
+
+        BetterPlayerConfiguration betterPlayerConfiguration = const BetterPlayerConfiguration(
+          aspectRatio: 16 / 9,
+          fit: BoxFit.contain,
+          autoPlay: true,
+          looping: false,
+        );
+
+        BetterPlayerDataSource dataSource = BetterPlayerDataSource(
+          BetterPlayerDataSourceType.file,
+          file.path,
+        );
+
+        _betterPlayerController = BetterPlayerController(betterPlayerConfiguration)
+          ..setupDataSource(dataSource);
+      }
+    } catch (e) {
+      print("❌ Errore caricamento video: $e");
+    }
+
+    if (mounted) {
       setState(() {
         _isLoading = false;
       });
@@ -74,8 +101,8 @@ class _MediaDialogContentState extends State<_MediaDialogContent> {
 
   @override
   void dispose() {
-    _videoController?.dispose();
     _audioPlayer.dispose();
+    _betterPlayerController?.dispose();
     super.dispose();
   }
 
@@ -91,13 +118,13 @@ class _MediaDialogContentState extends State<_MediaDialogContent> {
             Text(widget.sensorName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 10),
 
-            if (_isLoading)
+            if (_isLoading && _lowerName.contains('video'))
               const Padding(
                 padding: EdgeInsets.all(30.0),
                 child: CircularProgressIndicator(),
               )
 
-            // 1. FOTO
+            // 1. FOTO (Inalterata e perfettamente funzionante)
             else if (_lowerName.contains('photo') || _lowerName.contains('image'))
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 350),
@@ -105,6 +132,7 @@ class _MediaDialogContentState extends State<_MediaDialogContent> {
                   borderRadius: BorderRadius.circular(8),
                   child: Image.network(
                     _mediaUrl,
+                    headers: ApiService.getAuthHeaders(),
                     fit: BoxFit.contain,
                     loadingBuilder: (context, child, loadingProgress) {
                       if (loadingProgress == null) return child;
@@ -122,25 +150,22 @@ class _MediaDialogContentState extends State<_MediaDialogContent> {
                 ),
               )
 
-            // 2. VIDEO
+            // 2. VIDEO (Gestito tramite BetterPlayer con file locale scaricato correttamente)
             else if (_lowerName.contains('video'))
-                ConstrainedBox(
+                _betterPlayerController != null
+                    ? ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 300, maxWidth: 300),
-                  child: _isVideoInitialized && _videoController != null
-                      ? AspectRatio(
-                    aspectRatio: _videoController!.value.aspectRatio,
-                    child: Stack(
-                      alignment: Alignment.bottomCenter,
-                      children: [
-                        VideoPlayer(_videoController!),
-                        VideoProgressIndicator(_videoController!, allowScrubbing: true),
-                      ],
-                    ),
-                  )
-                      : const Center(child: CircularProgressIndicator()),
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: BetterPlayer(controller: _betterPlayerController!),
+                  ),
+                )
+                    : const Text(
+                  "Impossibile caricare il video.",
+                  style: TextStyle(color: Colors.red, fontSize: 12),
                 )
 
-              // 3. AUDIO
+              // 3. AUDIO (Inalterato e perfettamente funzionante)
               else if (_lowerName.contains('audio'))
                   Column(
                     mainAxisSize: MainAxisSize.min,
@@ -151,9 +176,10 @@ class _MediaDialogContentState extends State<_MediaDialogContent> {
                         onPressed: () async {
                           if (_isPlayingAudio) {
                             await _audioPlayer.pause();
+                            setState(() => _isPlayingAudio = false);
                           } else {
-                            // Per l'audio passiamo la sorgente URL
                             await _audioPlayer.play(UrlSource(_mediaUrl));
+                            setState(() => _isPlayingAudio = true);
                           }
                         },
                         icon: Icon(_isPlayingAudio ? Icons.pause : Icons.play_arrow),

@@ -244,7 +244,7 @@ class ApiService {
     final client = _getClient();
     final String lowerName = sensorName.toLowerCase();
 
-    String endpoint = "getPhoto";
+    String endpoint = "worker/sensorData/getPhoto";
     String extension = "jpg";
 
     if (lowerName.contains('video')) {
@@ -265,9 +265,13 @@ class ApiService {
       final request = http.Request('GET', Uri.parse(url));
       request.headers.addAll(_getHeaders());
 
+      if (lowerName.contains('video') || lowerName.contains('audio')) {
+        request.headers['Range'] = 'bytes=0-999999999';
+      }
+
       final streamedResponse = await client.send(request);
 
-      if (streamedResponse.statusCode == 200) {
+      if (streamedResponse.statusCode == 200 || streamedResponse.statusCode == 206) {
         final directory = await getTemporaryDirectory();
         final filePath = '${directory.path}/media_${payloadId}_${DateTime.now().millisecondsSinceEpoch}.$extension';
         final file = File(filePath);
