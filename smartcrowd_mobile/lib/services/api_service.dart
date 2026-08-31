@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
+import 'package:path_provider/path_provider.dart';
 
 class ApiService {
   static const String baseUrl = "https://10.0.2.2:5000";
@@ -235,7 +236,56 @@ class ApiService {
       return false;
     }
   }
+// --- DOWNLOAD / RECUPERO MEDIA FILE (FOTO, AUDIO, VIDEO) ---
+  static Future downloadMediaFile({
+    required String sensorName,
+    required String payloadId,
+  }) async {
+    final client = _getClient();
+    final String lowerName = sensorName.toLowerCase();
 
+    String endpoint = "getPhoto";
+    String extension = "jpg";
+
+    if (lowerName.contains('video')) {
+      endpoint = "api/crowdsourcer/getVideo";
+      extension = "mp4";
+    } else if (lowerName.contains('audio')) {
+      endpoint = "worker/sensorData/getAudio";
+      extension = "mp3";
+    } else {
+      endpoint = "worker/sensorData/getPhoto";
+    }
+
+    final String url = '$baseUrl/$endpoint?id=$payloadId';
+
+    try {
+      print("📡 RICHIESTA DOWNLOAD FILE: $url");
+
+      final request = http.Request('GET', Uri.parse(url));
+      request.headers.addAll(_getHeaders());
+
+      final streamedResponse = await client.send(request);
+
+      if (streamedResponse.statusCode == 200) {
+        final directory = await getTemporaryDirectory();
+        final filePath = '${directory.path}/media_${payloadId}_${DateTime.now().millisecondsSinceEpoch}.$extension';
+        final file = File(filePath);
+
+        final sink = file.openWrite();
+        await streamedResponse.stream.pipe(sink);
+        await sink.close();
+
+        print("✅ File scaricato con successo in locale: $filePath");
+        return file;
+      } else {
+        print("❌ Errore server download media: ${streamedResponse.statusCode}");
+      }
+    } catch (e) {
+      print("❌ ERRORE NEL DOWNLOAD DEL MEDIA: $e");
+    }
+    return null;
+  }
 
   // --- SUBMIT MISSION (WORKER) ---
   static Future<void> submitMission({
@@ -346,5 +396,13 @@ class ApiService {
     }
   }
 
+// Rende pubblico il client per i media
+  static http.Client getClientForMedia() {
+    return _getClient();
+  }
 
+  // Rende pubblici gli headers con il cookie di sessione
+  static Map<String, String> getAuthHeaders() {
+    return _getHeaders();
+  }
 }

@@ -1,32 +1,45 @@
 import 'dart:io';
-import 'package:http/http.dart' as http;
+
 import 'package:path_provider/path_provider.dart';
+
 import 'api_service.dart';
 
 class MediaService {
-  /// Restituisce l'URL corretto per visualizzare o scaricare il file multimediale dal server
+
   static String getMediaUrl({required String sensorName, required String payloadId}) {
     final String lowerName = sensorName.toLowerCase();
 
     if (lowerName.contains('video')) {
-      return "${ApiService.baseUrl}/crowdsourcer/getVideo?id=$payloadId";
+      // Rotta esatta usata dal web React del professore (/api/crowdsourcer/getVideo)
+      return "${ApiService.baseUrl}/api/crowdsourcer/getVideo?id=$payloadId";
     } else if (lowerName.contains('audio')) {
-      return "${ApiService.baseUrl}/sensorData/getAudio?id=$payloadId";
+      return "${ApiService.baseUrl}/worker/sensorData/getAudio?id=$payloadId";
     } else {
-      return "${ApiService.baseUrl}/sensorData/getPhoto?id=$payloadId";
+      return "${ApiService.baseUrl}/worker/sensorData/getPhoto?id=$payloadId";
     }
   }
 
-  /// Scarica il file multimediale (mp4, mp3, foto) sul dispositivo mobile
-  static Future<File?> downloadAndSaveMedia({
+
+
+  /// Restituisce gli headers di autenticazione con il cookie di sessione
+  static Map<String, String> getAuthHeaders() {
+    return ApiService.getAuthHeaders();
+  }
+  /// Scarica il file multimediale sul dispositivo mobile
+  static Future downloadAndSaveMedia({
     required String sensorName,
     required String payloadId,
   }) async {
     try {
       final String url = getMediaUrl(sensorName: sensorName, payloadId: payloadId);
-      final response = await http.get(Uri.parse(url));
+      final client = ApiService.getClientForMedia();
 
-      if (response.statusCode == 200) {
+      final response = await client.get(
+        Uri.parse(url),
+        headers: ApiService.getAuthHeaders(),
+      );
+
+      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
         final directory = await getTemporaryDirectory();
 
         String extension = "jpg";
@@ -37,7 +50,7 @@ class MediaService {
           extension = "mp4";
         }
 
-        final filePath = '${directory.path}/media_${DateTime.now().millisecondsSinceEpoch}.$extension';
+        final filePath = '${directory.path}/media_${payloadId}_${DateTime.now().millisecondsSinceEpoch}.$extension';
         final file = File(filePath);
         await file.writeAsBytes(response.bodyBytes);
         return file;

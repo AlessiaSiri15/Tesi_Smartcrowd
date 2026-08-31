@@ -192,11 +192,21 @@ class _JobDataDialogState extends State<JobDataDialog> {
                   width: double.infinity,
                   margin: const EdgeInsets.symmetric(vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.grey[200],
+                    color: Colors.grey[100],
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: Colors.grey.shade300),
                   ),
                   child: ListTile(
+
+                    title: Text(
+                      "Show $name",
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text(
+                      "Payload ID: $payload",
+                      style: const TextStyle(fontSize: 11, color: Colors.grey),
+                    ),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 14),
                     onTap: () {
                       MediaDialogHelper.show(context, name, payload);
                     },
