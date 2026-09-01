@@ -128,7 +128,7 @@ class WelcomeScreen extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Text('Are you a crowdsourcer?', style: TextStyle(fontSize: 15, color: Colors.grey)),
+                  const Text('Are you a crowdsourcer? ', style: TextStyle(fontSize: 15, color: Colors.grey)),
                   GestureDetector(
                     onTap: () {
                       Navigator.push(

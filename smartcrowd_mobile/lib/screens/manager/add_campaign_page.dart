@@ -23,12 +23,12 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
   final _numPosizioneController = TextEditingController();
 
   String _tipoSelezionato = 'WorldWide';
-  final List<String> _tipiDisponibili = [
-    'WorldWide',
-    'No Pos',
-    'No Pos but Geofenced',
-    'Position Required'
-  ];
+  final Map<String, String> _tipiDisponibili = {
+    'WorldWide': 'WorldWide',
+    'Pos': 'Pos',
+    'NoPos': 'No Pos',
+    'NoPosGeofenced': 'No Pos but Geofenced',
+  };
 
   int? _bufferSelezionato = 100;
   DateTime? _dataInizio;
@@ -94,7 +94,7 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
       }
 
       // Validazione mappa obbligatoria se il tipo richiede geofence
-      bool isMapRequired = _tipoSelezionato == 'Position Required' || _tipoSelezionato == 'No Pos but Geofenced';
+      bool isMapRequired = _tipoSelezionato == 'Pos' || _tipoSelezionato == 'NoPosGeofenced';
       if (isMapRequired && _listaPuntiMappa.isEmpty) {
         _showErrorSnackBar("Geolocation bounds polygon must have at least 3 points!");
         return;
@@ -154,7 +154,7 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
 
   @override
   Widget build(BuildContext context) {
-    bool showMap = _tipoSelezionato == 'Position Required' || _tipoSelezionato == 'No Pos but Geofenced';
+    bool showMap = _tipoSelezionato == 'Pos' || _tipoSelezionato == 'NoPosGeofenced';
 
     return SafeArea(
       child: Scaffold(
@@ -185,10 +185,10 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
                 DropdownButtonFormField<String>(
                   value: _tipoSelezionato,
                   decoration: const InputDecoration(labelText: 'Campaign type *', border: OutlineInputBorder()),
-                  items: _tipiDisponibili.map((String tipo) {
+                  items: _tipiDisponibili.entries.map((entry) {
                     return DropdownMenuItem<String>(
-                      value: tipo,
-                      child: Text(tipo),
+                      value: entry.key, // Questo è il valore tecnico che viene salvato in _tipoSelezionato e inviato al server
+                      child: Text(entry.value), // Questo è il testo pulito che l'utente legge a schermo
                     );
                   }).toList(),
                   onChanged: (v) => setState(() => _tipoSelezionato = v!),

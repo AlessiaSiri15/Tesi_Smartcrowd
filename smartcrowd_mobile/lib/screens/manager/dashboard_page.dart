@@ -164,47 +164,55 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     return const Center(child: Text('No campaigns found on the server.'));
                   }
 
-                  return ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    itemCount: filteredCampaigns.length,
-                    itemBuilder: (context, index) {
-                      final campagna = filteredCampaigns[index];
-                      final title = campagna['title'] ?? 'No Title';
-                      final description = campagna['description'] ?? '';
 
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 12.0),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-                          title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                          subtitle: Padding(
-                            padding: const EdgeInsets.only(top: 8.0),
-                            child: Text(description, maxLines: 2, overflow: TextOverflow.ellipsis),
-                          ),
-                          // Affianchiamo il pallino e la matita nel trailing
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _buildCampaignStatusBadge(campagna), // Il pallino colorato
-                              const SizedBox(width: 8),
-                              IconButton(
-                                icon: const Icon(Icons.edit, color: Colors.blue),
-                                onPressed: () => _apriDialogModifica(campagna),
-                              ),
-                            ],
-                          ),
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => CampaignDetailPage(campaign: campagna),
-                              ),
-                            );
-                          },
-                        ),
-                      );
+                  return RefreshIndicator(
+                    onRefresh: () async {
+                      // Chiamiamo la funzione che ricarica le campagne dal server
+                      _loadCampaigns();
+                      // Attendiamo che il Future completi per far sparire l'animazione di caricamento
+                      await _campaignsFuture;
                     },
+                    child: ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      itemCount: filteredCampaigns.length,
+                      itemBuilder: (context, index) {
+                        final campagna = filteredCampaigns[index];
+                        final title = campagna['title'] ?? 'No Title';
+                        final description = campagna['description'] ?? '';
+
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 12.0),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                            title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                            subtitle: Padding(
+                              padding: const EdgeInsets.only(top: 8.0),
+                              child: Text(description, maxLines: 2, overflow: TextOverflow.ellipsis),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _buildCampaignStatusBadge(campagna),
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  icon: const Icon(Icons.edit, color: Colors.blue),
+                                  onPressed: () => _apriDialogModifica(campagna),
+                                ),
+                              ],
+                            ),
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => CampaignDetailPage(campaign: campagna),
+                                ),
+                              );
+                            },
+                          ),
+                        );
+                      },
+                    ),
                   );
                 },
               ),
