@@ -54,13 +54,29 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
   }
 
   int? _parseTempoInSecondi(String valore) {
+    if (valore.trim().isEmpty) return null;
+
+    // Puliamo la stringa tenendo conto dei due punti o estraendo solo i numeri
     final parti = valore.trim().split(':');
-    if (parti.length != 3) return null;
-    final ore = int.tryParse(parti[0]);
-    final minuti = int.tryParse(parti[1]);
-    final secondi = int.tryParse(parti[2]);
-    if (ore == null || minuti == null || secondi == null) return null;
-    return (ore * 3600) + (minuti * 60) + secondi;
+
+    if (parti.length == 3) {
+      final ore = int.tryParse(parti[0]) ?? 0;
+      final minuti = int.tryParse(parti[1]) ?? 0;
+      final secondi = int.tryParse(parti[2]) ?? 0;
+      return (ore * 3600) + (minuti * 60) + secondi;
+    } else if (parti.length == 2) {
+      final minuti = int.tryParse(parti[0]) ?? 0;
+      final secondi = int.tryParse(parti[1]) ?? 0;
+      return (minuti * 60) + secondi;
+    }
+
+    // Fallback estremo: se l'utente ha scritto un numero puro senza due punti (es. minuti o secondi)
+    final soloCifre = int.tryParse(valore.replaceAll(RegExp(r'\D'), ''));
+    if (soloCifre != null) {
+      return soloCifre * 60; // Lo consideriamo in minuti per sicurezza
+    }
+
+    return null;
   }
 
   Future<void> _selezionaData(BuildContext context, bool isInizio) async {
@@ -110,12 +126,33 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
         _isLoading = true;
       });
 
-// Calcoliamo i secondi totali dal controller del tempo
-      int totalSeconds = _parseTempoInSecondi(_tempoController.text) ?? 1800; // di default 30 min
+// Leggiamo brutalmente quello che c'è scritto nel controller del tempo
+      String testoTempo = _tempoController.text.trim();
+      print("🚨 VALORE GREZZO NEL TEXTFIELD DEL TEMPO: '$testoTempo'");
 
-// Trasformiamo i secondi in una finta data di riferimento (es. partendo dall'epoca Unix come fa React: new Date(0) + seconds)
-      String formattedTTC = DateTime.fromMillisecondsSinceEpoch(totalSeconds * 1000, isUtc: true).toIso8601String();
+      int totalSeconds = 0;
+      if (testoTempo.contains(':')) {
+        final parti = testoTempo.split(':');
+        if (parti.length == 3) {
+          int ore = int.tryParse(parti[0]) ?? 0;
+          int minuti = int.tryParse(parti[1]) ?? 0;
+          int secondi = int.tryParse(parti[2]) ?? 0;
+          totalSeconds = (ore * 3600) + (minuti * 60) + secondi;
+        }
+      }
 
+      print("🚨 SECONDI TOTALI CONVERTITI: $totalSeconds");
+
+      // Se per qualche motivo è 0 o vuoto, forziamo 15 minuti (900 secondi) per il test
+      if (totalSeconds <= 0) {
+        totalSeconds = 900;
+      }
+
+      // Creiamo la data esatta partendo dall'epoca Unix (1970-01-01)
+      DateTime timeToCompleteDate = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true).add(Duration(seconds: totalSeconds));
+
+      String formattedTTC = timeToCompleteDate.toIso8601String();
+      print("🚨 STRINGA ISO FINALE INVIATA AL SERVER: $formattedTTC");
       bool success = await ApiService.createCampaign(
         title: _titoloController.text.trim(),
         description: _descrizioneController.text.trim(),
@@ -125,7 +162,7 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
         buffer: _bufferSelezionato ?? 100,
         totalJobs: int.tryParse(_numPosizioneController.text) ?? 1,
         sensors: _sensori,
-        timeToComplete: formattedTTC,
+        timeToComplete: timeToCompleteDate.toIso8601String(), // Passiamo la stringa ISO generata dall'oggetto DateTime UTC
         question: _domandaController.text.trim().isEmpty ? null : _domandaController.text.trim(),
         geojsonCoordinates: _listaPuntiMappa,
       );

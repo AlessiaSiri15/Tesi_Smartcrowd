@@ -141,25 +141,40 @@ class _TaskScreenState extends State<TaskScreen> {
     DateTime expirationTime;
 
     if (savedDeadlineEpoch != null) {
-      // L'app era già stata aperta! Usiamo la scadenza originaria
+      // L'app era già stata aperta: usiamo la scadenza salvata in locale
       expirationTime = DateTime.fromMillisecondsSinceEpoch(savedDeadlineEpoch);
     } else {
-      // Prima apertura: calcoliamo la durata iniziale dal JSON della campagna
+      // Prima apertura: leggiamo il valore dal JSON della campagna
       var timeRaw = widget.campaignData['timeToComplete'];
-      String timeStr = timeRaw != null ? timeRaw.toString() : '30';
-      Duration initialDuration = const Duration(minutes: 30);
+      Duration initialDuration = const Duration(minutes: 30); // Fallback di sicurezza
 
-      if (timeStr.contains(':')) {
-        List<String> parts = timeStr.split(':');
-        if (parts.length == 3) {
-          initialDuration = Duration(hours: int.tryParse(parts[0]) ?? 0, minutes: int.tryParse(parts[1]) ?? 0, seconds: int.tryParse(parts[2]) ?? 0);
-        } else if (parts.length == 2) {
-          initialDuration = Duration(minutes: int.tryParse(parts[0]) ?? 0, seconds: int.tryParse(parts[1]) ?? 0);
-        }
-      } else {
-        int? parsedValue = int.tryParse(timeStr);
-        if (parsedValue != null) {
-          initialDuration = parsedValue > 86400 ? Duration(milliseconds: parsedValue) : Duration(minutes: parsedValue);
+      if (timeRaw != null) {
+        String timeStr = timeRaw.toString();
+        try {
+          // 1. Visto che dal DB arriva una data ISO (es. "1970-01-01T00:20:00.000Z"),
+          // la parsiamo direttamente come oggetto DateTime.
+          DateTime parsedDate = DateTime.parse(timeStr);
+
+          // 2. Calcoliamo la durata esatta sottraendo l'inizio dell'epoca UTC (1970-01-01 00:00:00).
+          // In questo modo, se sul db c'è 00:20:00, otterremo esattamente una Duration di 20 minuti!
+          initialDuration = parsedDate.difference(DateTime.utc(1970, 1, 1));
+        } catch (_) {
+          // Fallback di riserva nel caso arrivi una stringa "hh:mm:ss" o un numero
+          if (timeStr.contains(':')) {
+            List<String> parts = timeStr.split(':');
+            if (parts.length >= 2) {
+              initialDuration = Duration(
+                hours: int.tryParse(parts[0]) ?? 0,
+                minutes: int.tryParse(parts[1]) ?? 0,
+                seconds: parts.length > 2 ? int.tryParse(parts[2].split('.').first) ?? 0 : 0,
+              );
+            }
+          } else {
+            int? parsedValue = int.tryParse(timeStr);
+            if (parsedValue != null) {
+              initialDuration = parsedValue > 86400 ? Duration(milliseconds: parsedValue) : Duration(minutes: parsedValue);
+            }
+          }
         }
       }
 
@@ -168,7 +183,7 @@ class _TaskScreenState extends State<TaskScreen> {
       // Fissiamo l'orario esatto di scadenza futuro
       expirationTime = DateTime.now().add(initialDuration);
 
-      // Salviamolo subito in Hive in modo che non si perda se chiudi l'app
+      // Salviamolo subito in Hive per ricordarcelo se l'utente chiude e riapre l'app
       OfflineCacheService.saveLocalDeadline(deadlineKey, expirationTime.millisecondsSinceEpoch);
     }
 
@@ -371,6 +386,15 @@ class _TaskScreenState extends State<TaskScreen> {
       ),
     );
     if (shouldExit == true && mounted) {
+      // --- AGGIUNTO: PULIZIA DELLA CACHE LOCALE HIVE ALL'ABORT DELLA MISSIONE ---
+      for (var sensor in widget.sensors) {
+        final name = sensor['name'] ?? 'sensor';
+        OfflineCacheService.clearLocalReadings("${widget.jobId}_$name");
+      }
+      // Puliamo anche la scadenza salvata del timer
+      // (puoi aggiungere un metodo apposito o lasciarlo sovrascrivere alla prossima apertura)
+      // -----------------------------------------------------------------------
+
       await _cancelNotification();
       Navigator.of(context).pop();
     }
