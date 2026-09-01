@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 
+import '../../utils/geo_utils.dart';
 import 'task_screen.dart';
 
 class MissionDetailsScreen extends StatefulWidget {
@@ -149,35 +150,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
     }
   }
 
-  bool _isPointInsidePolygon(LatLng point, List polygon) {
-    if (polygon.isEmpty) return false;
-
-    int intersectCount = 0;
-    for (int i = 0; i < polygon.length; i++) {
-      LatLng vertA = polygon[i];
-      LatLng vertB = polygon[(i + 1) % polygon.length];
-
-      if (_rayCastIntersect(point, vertA, vertB)) {
-        intersectCount++;
-      }
-    }
-    return (intersectCount % 2) == 1;
-  }
-
-  bool _rayCastIntersect(LatLng point, LatLng vertA, LatLng vertB) {
-    double px = point.longitude, py = point.latitude;
-    double ax = vertA.longitude, ay = vertA.latitude;
-    double bx = vertB.longitude, by = vertB.latitude;
-
-    if (py == ay || py == by) py += 0.00000001;
-    if (py < ay && py < by) return false;
-    if (py > ay && py > by) return false;
-    if (px > ax && px > bx) return false;
-    if (px < ax && px < bx) return true;
-
-    double intersectX = ax + ((py - ay) / (by - ay)) * (bx - ax);
-    return px <= intersectX;
-  }
 
   IconData _getSensorIcon(String sensorName) {
     switch (sensorName.toLowerCase()) {
@@ -395,10 +367,28 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                         return;
                       }
 
-                      bool isInside = _isPointInsidePolygon(_userLocation!, _targetPoints);
-                      if (!isInside) {
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Come closer! You\'re outside the area.'), backgroundColor: Colors.red));
-                        return;
+                      if (isPositional) {
+                        if (_userLocation == null) {
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('GPS not found; use the red crosshair on the map to force a search.')));
+                          return;
+                        }
+
+                        // Leggiamo il buffer dal JSON della campagna
+                        var bufferRaw = _campaignData!['buffer'];
+                        double bufferMeters = bufferRaw != null ? double.tryParse(bufferRaw.toString()) ?? 0.0 : 0.0;
+
+                        // Usiamo il nuovo file centrale di controllo
+                        bool isInside = GeoUtils.isPointInBounds(
+                          currentLat: _userLocation!.latitude,
+                          currentLng: _userLocation!.longitude,
+                          geojson: _campaignData!['geojson'],
+                          bufferMeters: bufferMeters,
+                        );
+
+                        if (!isInside) {
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Come closer! You\'re outside the area.'), backgroundColor: Colors.red));
+                          return;
+                        }
                       }
                     }
 

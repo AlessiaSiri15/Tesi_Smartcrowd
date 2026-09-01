@@ -124,6 +124,7 @@ class ApiService {
     required int buffer,
     required int totalJobs,
     required List<Map<String, dynamic>> sensors,
+    required String timeToComplete,
     String? question,
     List<dynamic>? geojsonCoordinates,
   }) async {
@@ -138,6 +139,7 @@ class ApiService {
         "buffer": buffer,
         "totalJobs": totalJobs,
         "sensors": sensors,
+        "timeToComplete": timeToComplete,
         if (question != null && question.isNotEmpty) "question": question,
         "geojson": {
           "type": "MultiPoint",

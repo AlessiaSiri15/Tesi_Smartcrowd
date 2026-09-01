@@ -8,6 +8,7 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../services/offline_cache_service.dart';
+import '../../utils/geo_utils.dart';
 import '../../widgets/media_preview_dialogs.dart';
 import '../../services/sensor_service.dart';
 import '../../services/api_service.dart';
@@ -130,56 +131,74 @@ class _TaskScreenState extends State<TaskScreen> {
   }
 
   void _initMissionTimer() {
-    // 1. Puliamo sempre eventuali timer precedenti rimasti attivi
     _timer?.cancel();
 
-    // 2. Leggiamo il tempo dal JSON della campagna corrente
-    var timeRaw = widget.campaignData['timeToComplete'];
-    String timeStr = timeRaw != null ? timeRaw.toString() : '30';
+    // Chiave univoca basata sul jobId per la scadenza
+    String deadlineKey = "${widget.jobId}_deadline";
 
-    if (timeStr.contains(':')) {
-      List<String> parts = timeStr.split(':');
-      if (parts.length == 3) {
-        _remainingTime = Duration(
-          hours: int.tryParse(parts[0]) ?? 0,
-          minutes: int.tryParse(parts[1]) ?? 0,
-          seconds: int.tryParse(parts[2]) ?? 0,
-        );
-      } else if (parts.length == 2) {
-        _remainingTime = Duration(
-          minutes: int.tryParse(parts[0]) ?? 0,
-          seconds: int.tryParse(parts[1]) ?? 0,
-        );
-      }
+    // Controlliamo se esiste già una scadenza salvata in Hive
+    int? savedDeadlineEpoch = OfflineCacheService.getLocalDeadline(deadlineKey);
+    DateTime expirationTime;
+
+    if (savedDeadlineEpoch != null) {
+      // L'app era già stata aperta! Usiamo la scadenza originaria
+      expirationTime = DateTime.fromMillisecondsSinceEpoch(savedDeadlineEpoch);
     } else {
-      // Se è un numero puro (es. in minuti oppure in millisecondi come salvato dal backend)
-      int? parsedValue = int.tryParse(timeStr);
-      if (parsedValue != null) {
-        // Se il valore è molto grande (es. millisecondi tipo 7.2e6 del database), convertiamolo in minuti
-        if (parsedValue > 86400) {
-          _remainingTime = Duration(milliseconds: parsedValue);
-        } else {
-          _remainingTime = Duration(minutes: parsedValue);
+      // Prima apertura: calcoliamo la durata iniziale dal JSON della campagna
+      var timeRaw = widget.campaignData['timeToComplete'];
+      String timeStr = timeRaw != null ? timeRaw.toString() : '30';
+      Duration initialDuration = const Duration(minutes: 30);
+
+      if (timeStr.contains(':')) {
+        List<String> parts = timeStr.split(':');
+        if (parts.length == 3) {
+          initialDuration = Duration(hours: int.tryParse(parts[0]) ?? 0, minutes: int.tryParse(parts[1]) ?? 0, seconds: int.tryParse(parts[2]) ?? 0);
+        } else if (parts.length == 2) {
+          initialDuration = Duration(minutes: int.tryParse(parts[0]) ?? 0, seconds: int.tryParse(parts[1]) ?? 0);
         }
       } else {
-        _remainingTime = const Duration(minutes: 30);
+        int? parsedValue = int.tryParse(timeStr);
+        if (parsedValue != null) {
+          initialDuration = parsedValue > 86400 ? Duration(milliseconds: parsedValue) : Duration(minutes: parsedValue);
+        }
       }
+
+      if (initialDuration.inSeconds <= 0) initialDuration = const Duration(minutes: 30);
+
+      // Fissiamo l'orario esatto di scadenza futuro
+      expirationTime = DateTime.now().add(initialDuration);
+
+      // Salviamolo subito in Hive in modo che non si perda se chiudi l'app
+      OfflineCacheService.saveLocalDeadline(deadlineKey, expirationTime.millisecondsSinceEpoch);
     }
 
-    // Se per qualche motivo il tempo calcolato è zero o negativo, mettiamo un default di sicurezza
+    // Calcoliamo quanto tempo manca adesso rispetto alla scadenza reale
+    _remainingTime = expirationTime.difference(DateTime.now());
+
+    // Se l'utente riapre l'app e il tempo è già scaduto nel frattempo:
     if (_remainingTime.inSeconds <= 0) {
-      _remainingTime = const Duration(minutes: 30);
+      _remainingTime = Duration.zero;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _showTimeoutDialog();
+      });
+      return;
     }
 
     _scheduleTimeoutNotification(_remainingTime);
 
+    // Timer periodico che scala basandosi sull'orologio reale
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_remainingTime.inSeconds > 0) {
+      final currentRemaining = expirationTime.difference(DateTime.now());
+
+      if (currentRemaining.inSeconds > 0) {
         if (mounted) {
-          setState(() => _remainingTime -= const Duration(seconds: 1));
+          setState(() => _remainingTime = currentRemaining);
         }
       } else {
         _timer?.cancel();
+        if (mounted) {
+          setState(() => _remainingTime = Duration.zero);
+        }
         _showTimeoutDialog();
       }
     });
@@ -771,46 +790,16 @@ class _TaskScreenState extends State<TaskScreen> {
   }
   // Metodo per verificare se il worker è dentro l'area consentita (Poligono + Buffer)
   bool _isWorkerInBounds() {
-    // Se non abbiamo ancora agganciato il GPS, per sicurezza blocchiamo o lasciamo passare temporaneamente
     if (_currentPosition == null) return true;
 
-    // Leggiamo il buffer dal JSON della campagna (di default 0 metri se non specificato)
     var bufferRaw = widget.campaignData['buffer'];
     double bufferMeters = bufferRaw != null ? double.tryParse(bufferRaw.toString()) ?? 0.0 : 0.0;
 
-    // Recuperiamo le coordinate del GeoJSON salvate nella campagna
-    var geojson = widget.campaignData['geojson'];
-    if (geojson == null || geojson['coordinates'] == null) {
-      return true; // Se non ci sono restrizioni geografiche definite, passa liberamente
-    }
-
-    List<dynamic> coordinates = geojson['coordinates'];
-    if (coordinates.isEmpty) return true;
-
-    // Controlliamo se la posizione attuale è vicina ad almeno uno dei punti del MultiPoint + il buffer
-    for (var point in coordinates) {
-      if (point is List && point.length >= 2) {
-        double targetLng = double.tryParse(point[0].toString()) ?? 0.0;
-        double targetLat = double.tryParse(point[1].toString()) ?? 0.0;
-
-        // Calcoliamo la distanza in metri tra la posizione attuale e il punto della campagna
-        double distanceInMeters = Geolocator.distanceBetween(
-          _currentPosition!.latitude,
-          _currentPosition!.longitude,
-          targetLat,
-          targetLng,
-        );
-
-        // Se la distanza è inferiore o uguale alla tolleranza (distanza standard di geofencing + buffer), siamo dentro!
-        // (Di solito un punto base ha una tolleranza nativa minima di 20-50m + il buffer inserito)
-        double allowedDistance = 50.0 + bufferMeters;
-
-        if (distanceInMeters <= allowedDistance) {
-          return true; // Trovato almeno un punto valido, il worker è nell'area!
-        }
-      }
-    }
-
-    return false; // Nessun punto rientra nel raggio: OUT OF BOUND!
+    return GeoUtils.isPointInBounds(
+      currentLat: _currentPosition!.latitude,
+      currentLng: _currentPosition!.longitude,
+      geojson: widget.campaignData['geojson'],
+      bufferMeters: bufferMeters,
+    );
   }
 }

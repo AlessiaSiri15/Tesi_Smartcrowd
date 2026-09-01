@@ -110,6 +110,12 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
         _isLoading = true;
       });
 
+// Calcoliamo i secondi totali dal controller del tempo
+      int totalSeconds = _parseTempoInSecondi(_tempoController.text) ?? 1800; // di default 30 min
+
+// Trasformiamo i secondi in una finta data di riferimento (es. partendo dall'epoca Unix come fa React: new Date(0) + seconds)
+      String formattedTTC = DateTime.fromMillisecondsSinceEpoch(totalSeconds * 1000, isUtc: true).toIso8601String();
+
       bool success = await ApiService.createCampaign(
         title: _titoloController.text.trim(),
         description: _descrizioneController.text.trim(),
@@ -119,6 +125,7 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
         buffer: _bufferSelezionato ?? 100,
         totalJobs: int.tryParse(_numPosizioneController.text) ?? 1,
         sensors: _sensori,
+        timeToComplete: formattedTTC,
         question: _domandaController.text.trim().isEmpty ? null : _domandaController.text.trim(),
         geojsonCoordinates: _listaPuntiMappa,
       );
