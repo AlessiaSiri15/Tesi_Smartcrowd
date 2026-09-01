@@ -5,7 +5,8 @@ import 'package:http/io_client.dart';
 import 'package:path_provider/path_provider.dart';
 
 class ApiService {
-  static const String baseUrl = "https://10.0.2.2:5000";
+  //static const String baseUrl = "https://10.0.2.2:5000";
+  static const String baseUrl = "https://192.168.178.26:5000";
 
   // Variabile per salvare manualmente il cookie di sessione (connect.sid)
   static String? _sessionCookie;
