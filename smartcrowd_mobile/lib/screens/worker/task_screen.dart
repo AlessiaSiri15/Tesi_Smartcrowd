@@ -178,7 +178,7 @@ class _TaskScreenState extends State<TaskScreen> {
         }
       }
 
-      if (initialDuration.inSeconds <= 0) initialDuration = const Duration(minutes: 30);
+      if (initialDuration.inSeconds <= 30) initialDuration = const Duration(minutes: 15);
 
       // Fissiamo l'orario esatto di scadenza futuro
       expirationTime = DateTime.now().add(initialDuration);
@@ -303,7 +303,7 @@ class _TaskScreenState extends State<TaskScreen> {
         });
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Data successfully acquired!'), backgroundColor: Colors.green));
+          //ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Data successfully acquired!'), backgroundColor: Colors.green));
         }
       }
     } catch (e) {
@@ -386,7 +386,7 @@ class _TaskScreenState extends State<TaskScreen> {
       ),
     );
     if (shouldExit == true && mounted) {
-      // --- AGGIUNTO: PULIZIA DELLA CACHE LOCALE HIVE ALL'ABORT DELLA MISSIONE ---
+      // --- PULIZIA DELLA CACHE LOCALE HIVE ALL'ABORT DELLA MISSIONE ---
       for (var sensor in widget.sensors) {
         final name = sensor['name'] ?? 'sensor';
         OfflineCacheService.clearLocalReadings("${widget.jobId}_$name");

@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 
+import '../../services/api_service.dart';
 import '../../utils/geo_utils.dart';
 import 'task_screen.dart';
 
@@ -51,7 +52,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
   Future<void> _loadMissionDataFromBackend() async {
     try {
       final url = Uri.parse(
-          'https://10.0.2.2:5000/worker/campaign/getCampaignForJob?campaignId=${widget.campaignId}&slotId=${widget.slotId}&workerId=${widget.workerId}&jobId=${widget.jobId}'
+          '${ApiService.baseUrl}/worker/campaign/getCampaignForJob?campaignId=${widget.campaignId}&slotId=${widget.slotId}&workerId=${widget.workerId}&jobId=${widget.jobId}'
       );
 
       final response = await http.get(url);

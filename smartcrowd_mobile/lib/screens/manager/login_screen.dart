@@ -82,7 +82,6 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.grey[200],
-      // AGGIUNTO L'APPBAR PER MOSTRARE LA FRECCIA INDIETRO AUTOMATICA
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
