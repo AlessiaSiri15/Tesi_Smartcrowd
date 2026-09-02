@@ -57,7 +57,8 @@ class MediaService {
         // Determinazione dell'estensione del file in base al tipo di sensore
         String extension = "jpg";
         if (lowerName.contains('audio')) {
-          extension = "mp3";
+          //extension = "mp3";
+          extension = "wav";
         } else if (lowerName.contains('video')) {
           extension = "mp4";
         }

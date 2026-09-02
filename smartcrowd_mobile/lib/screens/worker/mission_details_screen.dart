@@ -116,40 +116,74 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
   }
 
   Future<void> _requestLocationImmediately() async {
-    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) return;
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
 
-    LocationPermission permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-
-    if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
-      if (mounted) setState(() => _hasLocationPermission = true);
-
-      try {
-        Position? lastKnown = await Geolocator.getLastKnownPosition();
-        if (lastKnown != null && mounted) {
-          setState(() {
-            _userLocation = LatLng(lastKnown.latitude, lastKnown.longitude);
-          });
-        }
-
-        Position currentPosition = await Geolocator.getCurrentPosition(
-          desiredAccuracy: LocationAccuracy.high,
-          timeLimit: const Duration(seconds: 5),
+      // Se il GPS è spento, mostriamo un dialog bloccante finché l'utente non lo attiva
+      while (!serviceEnabled && mounted) {
+        await showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => AlertDialog(
+            title: const Text('⚠️ GPS Required'),
+            content: const Text('Location services (GPS) are turned off. You must enable them to participate in this campaign.'),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  await Geolocator.openLocationSettings();
+                },
+                child: const Text('OPEN SETTINGS'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[700], foregroundColor: Colors.white),
+                onPressed: () async {
+                  serviceEnabled = await Geolocator.isLocationServiceEnabled();
+                  if (mounted && serviceEnabled) {
+                    Navigator.of(context).pop();
+                  }
+                },
+                child: const Text('RETRY'),
+              ),
+            ],
+          ),
         );
-
-        if (mounted) {
-          setState(() {
-            _userLocation = LatLng(currentPosition.latitude, currentPosition.longitude);
-          });
+        if (!serviceEnabled) {
+          serviceEnabled = await Geolocator.isLocationServiceEnabled();
         }
-      } catch (e) {
-        debugPrint("GPS timeout: Unable to obtain the exact location at the moment.");
+      }
+
+      // Ora che il servizio è attivo, gestiamo i permessi
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+
+      if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
+        if (mounted) setState(() => _hasLocationPermission = true);
+
+        try {
+          Position currentPosition = await Geolocator.getCurrentPosition(
+            desiredAccuracy: LocationAccuracy.high,
+            timeLimit: const Duration(seconds: 10),
+          );
+
+          if (mounted) {
+            setState(() {
+              _userLocation = LatLng(currentPosition.latitude, currentPosition.longitude);
+            });
+          }
+        } catch (e) {
+          debugPrint("Impossibile ottenere la posizione immediata: $e");
+        }
+      } else {
+        // Se nega i permessi, potresti avvisarlo o riprovare
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Location permissions are strictly required for this mission.'), backgroundColor: Colors.red),
+          );
+        }
       }
     }
-  }
 
 
   IconData _getSensorIcon(String sensorName) {
