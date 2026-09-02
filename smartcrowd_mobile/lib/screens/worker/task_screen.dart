@@ -38,7 +38,7 @@ class TaskScreen extends StatefulWidget {
 
 class _TaskScreenState extends State<TaskScreen> {
   final SensorService _sensorService = SensorService();
-
+  int get _notificationId => widget.jobId.hashCode;
   // Per i dati raccolti localmente prima dell'invio finale
   Map<String, List<Map<String, dynamic>>> _collectedData = {};
 
@@ -80,7 +80,20 @@ class _TaskScreenState extends State<TaskScreen> {
 
   Future<void> _initNotifications() async {
     tz.initializeTimeZones();
+    try {
+      // 1. Troviamo il fuso orario nativo del telefono in base all'offset corrente del dispositivo
+      final String currentTimeZoneName = DateTime.now().timeZoneName;
+      final Duration timeZoneOffset = DateTime.now().timeZoneOffset;
 
+      debugPrint("🌍 [NOTIFICHE] Timezone nativa rilevata: $currentTimeZoneName (Offset: $timeZoneOffset)");
+
+      // 2. Impostiamo la location locale in base all'offset del telefono
+      // (Questo mappa automaticamente il fuso orario reale del device senza scrivere stringhe fisse)
+      tz.setLocalLocation(tz.getLocation(_getTimeZoneIdFromOffset(timeZoneOffset)));
+    } catch (e) {
+      debugPrint("⚠️ [NOTIFICHE] Errore rilevamento timezone, fallback su UTC: $e");
+      tz.setLocalLocation(tz.UTC);
+    }
     const AndroidInitializationSettings initializationSettingsAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
     const InitializationSettings initializationSettings = InitializationSettings(android: initializationSettingsAndroid);
 
@@ -103,6 +116,18 @@ class _TaskScreenState extends State<TaskScreen> {
 
     await androidPlugin?.createNotificationChannel(channel);
   }
+  // Metodo di supporto per convertire l'offset del telefono in una Region valida di Hive/Timezone
+  String _getTimeZoneIdFromOffset(Duration offset) {
+    // Se siamo in Italia / Europa Centrale (CEST/CET -> +1 o +2 ore)
+    if (offset.inHours == 1 || offset.inHours == 2) {
+      return 'Europe/Rome';
+    }
+    // Fallback generale basato sulle ore di scostamento rispetto a UTC
+    int hours = offset.inHours;
+    String sign = hours >= 0 ? '+' : '';
+    // Se non trova una corrispondenza esatta, restituisce UTC per evitare crash
+    return 'UTC';
+  }
 
   Future<void> _scheduleTimeoutNotification(Duration totalRemainingTime) async {
     // Calcoliamo quanto manca alla soglia dei 5 minuti dalla fine
@@ -116,7 +141,7 @@ class _TaskScreenState extends State<TaskScreen> {
 
       try {
         await _flutterLocalNotificationsPlugin.zonedSchedule(
-          id: 0,
+          id: _notificationId,
           title: 'Mission Deadline!',
           body: 'There are less than 5 minutes left before the time limit expires. Hurry!',
           scheduledDate: scheduledDate,
@@ -143,7 +168,7 @@ class _TaskScreenState extends State<TaskScreen> {
   }
 
   Future<void> _cancelNotification() async {
-    await _flutterLocalNotificationsPlugin.cancel(id: 0);
+    await _flutterLocalNotificationsPlugin.cancel(id: _notificationId);
   }
 
   void _initMissionTimer() {
@@ -242,13 +267,56 @@ class _TaskScreenState extends State<TaskScreen> {
     return duration.inHours > 0 ? "${duration.inHours}:$minutes:$seconds" : "$minutes:$seconds";
   }
 
-  void _startLocationStream() {
+  Future<void> _startLocationStream() async {
+    bool serviceEnabled;
+    LocationPermission permission;
+
+    // 1. Verifica se il servizio GPS del telefono è fisicamente acceso
+    serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('⚠️ Please enable GPS/Location services.'), backgroundColor: Colors.orange),
+        );
+      }
+      return;
+    }
+
+    // 2. Controlla lo stato attuale dei permessi
+    permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      // 3. SE NEGATO O MAI CHIESTO, FA COMPARIRE IL POPUP AL SISTEMA!
+      permission = await Geolocator.requestPermission();
+
+      if (permission == LocationPermission.denied) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Location permissions denied.'), backgroundColor: Colors.red),
+          );
+        }
+        return;
+      }
+    }
+
+    if (permission == LocationPermission.deniedForever) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(' Location permissions permanently denied. Go to settings.'), backgroundColor: Colors.red),
+        );
+      }
+      return;
+    }
+
+    // 4. Se arriviamo qui, i permessi sono stati concessi! Avviamo lo stream.
     const LocationSettings locationSettings = LocationSettings(
       accuracy: LocationAccuracy.high,
       distanceFilter: 1,
     );
+
     _positionStream = Geolocator.getPositionStream(locationSettings: locationSettings).listen((Position position) {
-      if (mounted) setState(() => _currentPosition = position);
+      if (mounted) {
+        setState(() => _currentPosition = position);
+      }
     });
   }
 
@@ -408,18 +476,20 @@ class _TaskScreenState extends State<TaskScreen> {
         OfflineCacheService.clearLocalReadings("${widget.jobId}_$name");
       }
       OfflineCacheService.clearLocalDeadline("${widget.jobId}_deadline");
-
+      await OfflineCacheService.clearJobCompletely(widget.jobId, widget.sensors);
       await _cancelNotification();
       Navigator.of(context).pop();
     }
   }
 
-  void _showTimeoutDialog() {
+  void _showTimeoutDialog() async{
     // --- PULIZIA CACHE LOCALE (Tempo scaduto, missione fallita/annullata) ---
     for (var sensor in widget.sensors) {
       final name = sensor['name'] ?? 'sensor';
       OfflineCacheService.clearLocalReadings("${widget.jobId}_$name");
     }
+    OfflineCacheService.clearLocalDeadline("${widget.jobId}_deadline");
+    await OfflineCacheService.clearJobCompletely(widget.jobId, widget.sensors);
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -430,8 +500,10 @@ class _TaskScreenState extends State<TaskScreen> {
         actions: [
           ElevatedButton(
             onPressed: () {
-              Navigator.of(context).pop();
-              Navigator.of(context).pop();
+              Navigator.of(context).pushAndRemoveUntil(
+                MaterialPageRoute(builder: (context) => const WelcomeScreen()),
+                    (Route<dynamic> route) => false,
+              );
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
             child: const Text('RETURN TO THE MAP'),
@@ -503,6 +575,7 @@ class _TaskScreenState extends State<TaskScreen> {
         final name = sensor['name'] ?? 'sensor';
         await OfflineCacheService.clearLocalReadings("${widget.jobId}_$name");
       }
+      await OfflineCacheService.clearJobCompletely(widget.jobId, widget.sensors);
       // ---------------------------------------------------------
       if (!mounted) return;
       Navigator.of(context).pop(); // Chiude il caricamento
