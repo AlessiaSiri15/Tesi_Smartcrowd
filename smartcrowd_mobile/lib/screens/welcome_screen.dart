@@ -100,9 +100,7 @@ class WelcomeScreen extends StatelessWidget {
 
                     // 3. Andiamo subito alla schermata della missione senza blocchi di rete
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Mission successfully loaded!')),
-                      );
+                     // ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mission successfully loaded!')),);
 
                       // Navigazione verso i dettagli della missione passando gli identificativi estratti
                       Navigator.push(

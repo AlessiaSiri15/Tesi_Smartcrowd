@@ -46,12 +46,12 @@ class _LoginScreenState extends State<LoginScreen> {
       });
 
       if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        /*ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text("Access granted!"),
             backgroundColor: Colors.green,
           ),
-        );
+        );*/
 
         Navigator.pushReplacement(
           context,

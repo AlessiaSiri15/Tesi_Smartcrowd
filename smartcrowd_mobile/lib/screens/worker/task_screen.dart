@@ -407,9 +407,7 @@ class _TaskScreenState extends State<TaskScreen> {
         final name = sensor['name'] ?? 'sensor';
         OfflineCacheService.clearLocalReadings("${widget.jobId}_$name");
       }
-      // Puliamo anche la scadenza salvata del timer
-      // (puoi aggiungere un metodo apposito o lasciarlo sovrascrivere alla prossima apertura)
-      // -----------------------------------------------------------------------
+      OfflineCacheService.clearLocalDeadline("${widget.jobId}_deadline");
 
       await _cancelNotification();
       Navigator.of(context).pop();
@@ -529,7 +527,7 @@ class _TaskScreenState extends State<TaskScreen> {
           // Consideriamo comunque completata la missione perché i sensori sono arrivati
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Mission completed (with a note regarding the questionnaire)! 🚀'),
+              content: Text('Mission completed -- '),
               backgroundColor: Colors.orange,
             ),
           );
