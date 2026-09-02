@@ -4,6 +4,7 @@ import 'worker/mission_details_screen.dart';
 import 'manager/login_screen.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../utils/server_config_helper.dart';
 
 /// [WelcomeScreen]
 /// Schermata iniziale (Landing Page) dell'applicazione lato Worker.
@@ -55,15 +56,24 @@ class WelcomeScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 40),
-              const Text(
-                'Welcome',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 36,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
+
+              // --- GESTURE DETECTOR PER LA CONFIGURAZIONE IP ---
+              // Tenendo premuto il dito sulla scritta "Welcome", si aprirà il popup per inserire l'IP
+              GestureDetector(
+                onLongPress: () {
+                  ServerConfigHelper.showConfigDialog(context);
+                },
+                child: const Text(
+                  'Welcome',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 36,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
                 ),
               ),
+
               const Spacer(),
               // Pulsante principale per avviare la scansione del QR code della missione
               ElevatedButton.icon(

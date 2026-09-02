@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:path_provider/path_provider.dart';
@@ -7,8 +8,23 @@ import 'package:path_provider/path_provider.dart';
 class ApiService {
   //static const String baseUrl = "https://10.0.2.2:5000";
   //static const String baseUrl = "https://192.168.178.26:5000";
-  static const String baseUrl = "https://HpAle15:5000";
+  //static const String baseUrl = "https://HpAle15:5000";
+// Box di Hive per le preferenze utente
+  static Box get _prefsBox => Hive.box('user_prefs_box');
+  static const String _baseUrlKey = 'custom_base_url';
 
+  /// Restituisce la baseUrl dinamica:
+  /// - Legge l'indirizzo personalizzato salvato tramite la box (funziona sia su emulatore che su telefono).
+  /// - Se non è stato salvato nulla, usa '10.0.2.2' come default per l'emulatore.
+  static String get baseUrl {
+    return _prefsBox.get(_baseUrlKey, defaultValue: "https://10.0.2.2:5000");
+  }
+
+  /// Salva il nuovo indirizzo del server in modo persistente nel dispositivo
+  static Future<void> setBaseUrl(String newUrl) async {
+    await _prefsBox.put(_baseUrlKey, newUrl);
+    print("🌐 BaseUrl aggiornata e salvata in locale: $newUrl");
+  }
 
   // Variabile per salvare manualmente il cookie di sessione (connect.sid)
   static String? _sessionCookie;
