@@ -44,4 +44,17 @@ class OfflineCacheService {
   static Future<void> clearLocalDeadline(String key) async {
     await _box.delete(key);
   }
+
+  /// Pulisce completamente tutta la cache locale (sia letture dei sensori che deadline) associata a un job.
+  static Future<void> clearJobCompletely(String jobId, List<dynamic> sensors) async {
+    // 1. Cancella la deadline del timer
+    await clearLocalDeadline("${jobId}_deadline");
+
+    // 2. Cancella le letture per ogni sensore della campagna
+    for (var sensor in sensors) {
+      final name = sensor['name'] ?? 'sensor';
+      await clearLocalReadings("${jobId}_$name");
+    }
+    print("🧹 [CACHE] Pulizia totale completata per il job: $jobId");
+  }
 }
