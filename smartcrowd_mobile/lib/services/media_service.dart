@@ -3,8 +3,14 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'api_service.dart';
 
+/// [MediaService]
+/// Servizio dedicato alla gestione, costruzione degli endpoint e download
+/// dei file multimediali (video, audio, foto) dal server remoto,
+/// gestendo opportunamente l'autenticazione, gli header di streaming (Range) e la cache temporanea.
 class MediaService {
 
+  /// Costruisce l'URL completo del server in base alla tipologia di sensore
+  /// e all'identificativo univoco del payload ([payloadId]).
   static String getMediaUrl({required String sensorName, required String payloadId}) {
     final String lowerName = sensorName.toLowerCase();
 
@@ -18,11 +24,13 @@ class MediaService {
     }
   }
 
+  /// Recupera gli header di autenticazione necessari per le richieste HTTP protette.
   static Map<String, String> getAuthHeaders() {
     return ApiService.getAuthHeaders();
   }
 
   /// Scarica il file multimediale sul dispositivo mobile (gestendo correttamente Range e streaming)
+  /// salvandolo temporaneamente nella memoria del dispositivo.
   static Future downloadAndSaveMedia({
     required String sensorName,
     required String payloadId,
@@ -35,16 +43,18 @@ class MediaService {
       final request = http.Request('GET', Uri.parse(url));
       request.headers.addAll(ApiService.getAuthHeaders());
 
-      // NOTA CHIAVE: Sia video che audio richiedono l'header Range sul server del professore!
       if (lowerName.contains('video') || lowerName.contains('audio')) {
         request.headers['Range'] = 'bytes=0-999999999';
       }
 
+      // Invio della richiesta HTTP in modalità streaming tramite il client HTTP configurato
       final streamedResponse = await client.send(request);
 
+      // Gestione dei codici di risposta HTTP 200 (OK) o 206 (Partial Content - comune nei flussi video/audio)
       if (streamedResponse.statusCode == 200 || streamedResponse.statusCode == 206) {
         final directory = await getTemporaryDirectory();
 
+        // Determinazione dell'estensione del file in base al tipo di sensore
         String extension = "jpg";
         if (lowerName.contains('audio')) {
           extension = "mp3";
@@ -52,9 +62,11 @@ class MediaService {
           extension = "mp4";
         }
 
+        // Definizione del percorso temporaneo locale per il salvataggio del file
         final filePath = '${directory.path}/media_${payloadId}_${DateTime.now().millisecondsSinceEpoch}.$extension';
         final file = File(filePath);
 
+        // Scrittura dei dati a blocchi (stream) direttamente su file per ottimizzare la memoria
         final sink = file.openWrite();
         await streamedResponse.stream.pipe(sink);
         await sink.close();

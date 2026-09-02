@@ -5,6 +5,10 @@ import 'manager/login_screen.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+/// [WelcomeScreen]
+/// Schermata iniziale (Landing Page) dell'applicazione lato Worker.
+/// Fornisce l'accesso rapido alla scansione del QR code per avviare una missione
+/// e un'opzione di reindirizzamento al pannello di login per i gestori (Crowdsourcer).
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({Key? key}) : super(key: key);
 
@@ -17,13 +21,14 @@ class WelcomeScreen extends StatelessWidget {
         elevation: 0,
         actions: [
           // --- ICONA PER APRIRE IL TASK DI MICROWORKERS ---
+          // Pulsante nella barra superiore per l'apertura esterna del portale Microworkers tramite URL launcher
           IconButton(
-            icon: const Icon(Icons.history, color: Colors.black87, size: 28),
+            icon: const Icon(Icons.format_list_bulleted, color: Colors.black87, size: 28),
             tooltip: 'Microworkers Tasks',
             onPressed: () async {
               final Uri url = Uri.parse('https://www.microworkers.com/worker_start.php');
               try {
-                // Proviamo ad aprirlo direttamente forzando l'applicazione esterna
+                // Proviamo ad aprirlo direttamente forzando l'applicazione esterna (browser)
                 bool launched = await launchUrl(
                   url,
                   mode: LaunchMode.externalApplication,
@@ -60,6 +65,7 @@ class WelcomeScreen extends StatelessWidget {
                 ),
               ),
               const Spacer(),
+              // Pulsante principale per avviare la scansione del QR code della missione
               ElevatedButton.icon(
                 onPressed: () async {
                   // 1. Apriamo la fotocamera per scansionare il QR code reale
@@ -69,7 +75,7 @@ class WelcomeScreen extends StatelessWidget {
                   );
                   print("QR GREZZO LETTO: $result");
 
-                  // 2. Se l'utente ha scansionato il QR code
+                  // 2. Se l'utente ha scansionato con successo un QR code valido
                   if (result != null && result is String && context.mounted) {
 
                     // Estrariamo i parametri dai segmenti dell'URL del QR code:
@@ -77,6 +83,7 @@ class WelcomeScreen extends StatelessWidget {
                     Uri uri = Uri.parse(result);
                     List<String> segments = uri.pathSegments;
 
+                    // Validazione strutturale dei segmenti dell'URL estratto
                     if (segments.length < 5) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Invalid or incomplete QR code!')),
@@ -97,6 +104,7 @@ class WelcomeScreen extends StatelessWidget {
                         const SnackBar(content: Text('Mission successfully loaded!')),
                       );
 
+                      // Navigazione verso i dettagli della missione passando gli identificativi estratti
                       Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -125,6 +133,7 @@ class WelcomeScreen extends StatelessWidget {
                 ),
               ),
               const Spacer(),
+              // Sezione inferiore per il passaggio alla schermata di login riservata ai manager
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [

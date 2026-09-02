@@ -6,6 +6,10 @@ import 'package:audioplayers/audioplayers.dart';
 // =============================================================================
 // PLAYER VIDEO
 // =============================================================================
+
+/// [VideoPlayerDialog]
+/// Finestra di dialogo (Dialog) dedicata all'anteprima e alla riproduzione
+/// dei file video registrati durante le missioni di crowdsourcing.
 class VideoPlayerDialog extends StatefulWidget {
   final File file;
   const VideoPlayerDialog({Key? key, required this.file}) : super(key: key);
@@ -15,11 +19,13 @@ class VideoPlayerDialog extends StatefulWidget {
 }
 
 class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
+  // Controller per la gestione dello stream e dello stato del video
   late VideoPlayerController _controller;
 
   @override
   void initState() {
     super.initState();
+    // Inizializzazione del controller tramite il file locale e avvio automatico della riproduzione al termine del caricamento
     _controller = VideoPlayerController.file(widget.file)..initialize().then((_) {
       setState(() {});
       _controller.play();
@@ -28,6 +34,7 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
 
   @override
   void dispose() {
+    // Rilascio delle risorse di memoria associate al controller video
     _controller.dispose();
     super.dispose();
   }
@@ -37,6 +44,7 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
     return Dialog(
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        // Mostra il lettore video se inizializzato, altrimenti mostra un indicatore di caricamento
         children: [
           if (_controller.value.isInitialized)
             AspectRatio(
@@ -61,6 +69,8 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
 // =============================================================================
 // PLAYER AUDIO
 // =============================================================================
+/// [AudioPlayerDialog]
+/// Finestra di dialogo per la riproduzione delle registrazioni audio acquisite sul campo.
 class AudioPlayerDialog extends StatefulWidget {
   final File file;
   const AudioPlayerDialog({Key? key, required this.file}) : super(key: key);
@@ -128,6 +138,8 @@ class _AudioPlayerDialogState extends State<AudioPlayerDialog> {
 // =============================================================================
 // LETTORE DATI SENSORI (CSV)
 // =============================================================================
+/// [CsvViewerDialog]
+/// Componente di visualizzazione testuale per i log o i dati grezzi dei sensori salvati in formato strutturato (es. CSV o JSON).
 class CsvViewerDialog extends StatelessWidget {
   final File file;
   const CsvViewerDialog({Key? key, required this.file}) : super(key: key);

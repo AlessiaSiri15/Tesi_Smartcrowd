@@ -10,9 +10,15 @@ import 'package:light/light.dart';
 import 'package:dchs_motion_sensors/dchs_motion_sensors.dart';
 import 'dart:convert';
 
+/// [SensorService]
+/// Servizio centralizzato per la gestione dell'hardware del dispositivo,
+/// la richiesta dei permessi di sistema, l'acquisizione multimediale (foto, video, audio)
+/// e la lettura dei sensori fisici per la raccolta dati nelle missioni.
 class SensorService {
 
   // 1. GENERATORE DEL PERCORSO SICURO
+  /// Genera un percorso di archiviazione locale sicuro all'interno della cartella dei documenti dell'app,
+  /// associando un nome univoco basato su timestamp ed estensione.
   Future<String> getSecureFilePath(String extension) async {
     final directory = await getApplicationDocumentsDirectory();
     final timestamp = DateTime.now().millisecondsSinceEpoch;
@@ -20,6 +26,8 @@ class SensorService {
   }
 
   // 2. GESTIONE PERMESSI
+  /// Verifica e richiede dinamicamente i permessi di accesso a fotocamera e microfono
+  /// in base alla tipologia di sensore o attività richiesta.
   Future<bool> checkAndRequestPermissions(String sensorName, BuildContext context) async {
     String name = sensorName.toLowerCase();
     bool isGranted = true;
@@ -34,6 +42,7 @@ class SensorService {
       isGranted = await Permission.microphone.request().isGranted;
     }
 
+    // Mostra un feedback visivo in caso di permessi negati
     if (!isGranted && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Permesso negato!'), backgroundColor: Colors.red)
@@ -43,6 +52,8 @@ class SensorService {
   }
 
   // 3. FOTOCAMERA
+  /// Avvia la fotocamera nativa per catturare un'immagine fissa,
+  /// comprimendola leggermente e salvandola in un percorso sicuro.
   Future<String?> capturePhoto() async {
     final ImagePicker picker = ImagePicker();
     final XFile? photo = await picker.pickImage(source: ImageSource.camera, imageQuality: 80);
@@ -56,6 +67,7 @@ class SensorService {
   }
 
   // 4. VIDEOCAMERA
+  /// Avvia la registrazione video tramite la fotocamera con un limite massimo di durata (30 secondi).
   Future<String?> captureVideo() async {
     final ImagePicker picker = ImagePicker();
     final XFile? video = await picker.pickVideo(source: ImageSource.camera, maxDuration: const Duration(seconds: 30));
@@ -69,6 +81,7 @@ class SensorService {
   }
 
   // 5. REGISTRATORE AUDIO CON POPUP
+  /// Apre una finestra di dialogo interattiva per gestire la registrazione audio in tempo reale.
   Future<String?> captureAudioDialog(BuildContext context) async {
     final audioRecorder = AudioRecorder();
     String securePath = await getSecureFilePath('m4a');
@@ -116,6 +129,7 @@ class SensorService {
       ),
     );
 
+    // Verifica l'effettiva creazione del file registrato prima di restituire il percorso
     if (await File(securePath).exists()) {
       return securePath;
     }
@@ -125,6 +139,8 @@ class SensorService {
   // =========================================================================
   // LETTURA DI UN SINGOLO VALORE PER SENSORE (FORMATO JSON)
   // =========================================================================
+  /// Legge un singolo campione dai sensori hardware dello smartphone (accelerometro, giroscopio, luce, ecc.),
+  /// strutturando il risultato in formato JSON compatibile con il backend.
   Future<String?> captureHardwareSensor(String sensorType, BuildContext context) async {
 
     // Mappa che conterrà i dati esatti richiesti dal backend
@@ -187,10 +203,10 @@ class SensorService {
 
       // SALVATAGGIO DEL FILE (Ora come .json!)
       if (payload != null) {
-        final securePath = await getSecureFilePath('json'); // <-- Ho cambiato in json
+        final securePath = await getSecureFilePath('json'); // <-- Salvataggio in formato json
         final file = File(securePath);
 
-        // Trasforma la Mappa Dart in una stringa JSON perfetta e la salva
+        // Trasforma la Mappa Dart in una stringa JSON perfetta e la salva su file
         await file.writeAsString(jsonEncode(payload));
 
         return securePath;
