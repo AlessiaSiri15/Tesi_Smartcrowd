@@ -7,6 +7,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../services/offline_cache_service.dart';
+import '../../utils/geo_utils.dart';
 import '../../widgets/media_preview_dialogs.dart';
 import '../../services/sensor_service.dart';
 import '../../services/api_service.dart';
@@ -61,7 +63,10 @@ class _TaskScreenState extends State<TaskScreen> {
   void _initCollectedDataStructure() {
     for (var sensor in widget.sensors) {
       final name = sensor['name'] ?? 'sensor';
-      _collectedData[name] = [];
+      // Recuperiamo i dati salvati in precedenza nella cache locale di Hive per questo job e sensore
+      List<dynamic> localItems = OfflineCacheService.getLocalReadings("${widget.jobId}_$name");
+
+      _collectedData[name] = localItems.map((e) => Map<String, dynamic>.from(e)).toList();
     }
   }
 
@@ -81,17 +86,30 @@ class _TaskScreenState extends State<TaskScreen> {
 
     await _flutterLocalNotificationsPlugin.initialize(settings: initializationSettings);
 
-    await _flutterLocalNotificationsPlugin
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestNotificationsPermission();
+    // 1. Chiediamo i permessi passando attraverso la specifica Android
+    final androidPlugin = _flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
 
-    await _flutterLocalNotificationsPlugin
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestExactAlarmsPermission();
+    await androidPlugin?.requestNotificationsPermission();
+    await androidPlugin?.requestExactAlarmsPermission();
+
+    // 2. Creiamo il canale sullo specifico plugin Android
+    const AndroidNotificationChannel channel = AndroidNotificationChannel(
+      'timer_channel',
+      'Timer Missione',
+      description: 'Mission expiration notices',
+      importance: Importance.max,
+    );
+
+    await androidPlugin?.createNotificationChannel(channel);
   }
 
   Future<void> _scheduleTimeoutNotification(Duration totalRemainingTime) async {
+    // Calcoliamo quanto manca alla soglia dei 5 minuti dalla fine
     final notifyDuration = totalRemainingTime - const Duration(minutes: 5);
+
+    debugPrint("⏱️ [NOTIFICHE] Tempo totale missione: ${totalRemainingTime.inMinutes} minuti");
+    debugPrint("⏱️ [NOTIFICHE] Mancano ${notifyDuration.inSeconds} secondi prima di inviare l'avviso.");
 
     if (notifyDuration.inSeconds > 0) {
       final scheduledDate = tz.TZDateTime.now(tz.local).add(notifyDuration);
@@ -99,14 +117,14 @@ class _TaskScreenState extends State<TaskScreen> {
       try {
         await _flutterLocalNotificationsPlugin.zonedSchedule(
           id: 0,
-          title: 'Scadenza Missione!',
-          body: 'Mancano meno di 5 minuti alla fine del tempo limite. Affrettati!',
+          title: 'Mission Deadline!',
+          body: 'There are less than 5 minutes left before the time limit expires. Hurry!',
           scheduledDate: scheduledDate,
           notificationDetails: const NotificationDetails(
             android: AndroidNotificationDetails(
               'timer_channel',
               'Timer Missione',
-              channelDescription: 'Avvisi per la scadenza della missione',
+              channelDescription: 'Mission expiration notices',
               importance: Importance.max,
               priority: Priority.high,
               color: Colors.red,
@@ -115,9 +133,12 @@ class _TaskScreenState extends State<TaskScreen> {
           ),
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         );
+        debugPrint("✅ [NOTIFICHE] Avviso programmato con successo per le: $scheduledDate");
       } catch (e) {
-        debugPrint("Errore notifiche: $e");
+        debugPrint("❌ [NOTIFICHE] Errore nella schedulazione: $e");
       }
+    } else {
+      debugPrint("⚠️ [NOTIFICHE] La missione dura meno di 5 minuti o la soglia è già passata, notifica saltata.");
     }
   }
 
@@ -126,56 +147,89 @@ class _TaskScreenState extends State<TaskScreen> {
   }
 
   void _initMissionTimer() {
-    // 1. Puliamo sempre eventuali timer precedenti rimasti attivi
     _timer?.cancel();
 
-    // 2. Leggiamo il tempo dal JSON della campagna corrente
-    var timeRaw = widget.campaignData['timeToComplete'];
-    String timeStr = timeRaw != null ? timeRaw.toString() : '30';
+    // Chiave univoca basata sul jobId per la scadenza
+    String deadlineKey = "${widget.jobId}_deadline";
 
-    if (timeStr.contains(':')) {
-      List<String> parts = timeStr.split(':');
-      if (parts.length == 3) {
-        _remainingTime = Duration(
-          hours: int.tryParse(parts[0]) ?? 0,
-          minutes: int.tryParse(parts[1]) ?? 0,
-          seconds: int.tryParse(parts[2]) ?? 0,
-        );
-      } else if (parts.length == 2) {
-        _remainingTime = Duration(
-          minutes: int.tryParse(parts[0]) ?? 0,
-          seconds: int.tryParse(parts[1]) ?? 0,
-        );
-      }
+    // Controlliamo se esiste già una scadenza salvata in Hive
+    int? savedDeadlineEpoch = OfflineCacheService.getLocalDeadline(deadlineKey);
+    DateTime expirationTime;
+
+    if (savedDeadlineEpoch != null) {
+      // L'app era già stata aperta: usiamo la scadenza salvata in locale
+      expirationTime = DateTime.fromMillisecondsSinceEpoch(savedDeadlineEpoch);
     } else {
-      // Se è un numero puro (es. in minuti oppure in millisecondi come salvato dal backend)
-      int? parsedValue = int.tryParse(timeStr);
-      if (parsedValue != null) {
-        // Se il valore è molto grande (es. millisecondi tipo 7.2e6 del database), convertiamolo in minuti
-        if (parsedValue > 86400) {
-          _remainingTime = Duration(milliseconds: parsedValue);
-        } else {
-          _remainingTime = Duration(minutes: parsedValue);
+      // Prima apertura: leggiamo il valore dal JSON della campagna
+      var timeRaw = widget.campaignData['timeToComplete'];
+      Duration initialDuration = const Duration(minutes: 30); // Fallback di sicurezza
+
+      if (timeRaw != null) {
+        String timeStr = timeRaw.toString();
+        try {
+          // 1. Visto che dal DB arriva una data ISO (es. "1970-01-01T00:20:00.000Z"),
+          // la parsiamo direttamente come oggetto DateTime.
+          DateTime parsedDate = DateTime.parse(timeStr);
+
+          // 2. Calcoliamo la durata esatta sottraendo l'inizio dell'epoca UTC (1970-01-01 00:00:00).
+          // In questo modo, se sul db c'è 00:20:00, otterremo esattamente una Duration di 20 minuti!
+          initialDuration = parsedDate.difference(DateTime.utc(1970, 1, 1));
+        } catch (_) {
+          // Fallback di riserva nel caso arrivi una stringa "hh:mm:ss" o un numero
+          if (timeStr.contains(':')) {
+            List<String> parts = timeStr.split(':');
+            if (parts.length >= 2) {
+              initialDuration = Duration(
+                hours: int.tryParse(parts[0]) ?? 0,
+                minutes: int.tryParse(parts[1]) ?? 0,
+                seconds: parts.length > 2 ? int.tryParse(parts[2].split('.').first) ?? 0 : 0,
+              );
+            }
+          } else {
+            int? parsedValue = int.tryParse(timeStr);
+            if (parsedValue != null) {
+              initialDuration = parsedValue > 86400 ? Duration(milliseconds: parsedValue) : Duration(minutes: parsedValue);
+            }
+          }
         }
-      } else {
-        _remainingTime = const Duration(minutes: 30);
       }
+
+      if (initialDuration.inSeconds <= 30) initialDuration = const Duration(minutes: 15);
+
+      // Fissiamo l'orario esatto di scadenza futuro
+      expirationTime = DateTime.now().add(initialDuration);
+
+      // Salviamolo subito in Hive per ricordarcelo se l'utente chiude e riapre l'app
+      OfflineCacheService.saveLocalDeadline(deadlineKey, expirationTime.millisecondsSinceEpoch);
     }
 
-    // Se per qualche motivo il tempo calcolato è zero o negativo, mettiamo un default di sicurezza
+    // Calcoliamo quanto tempo manca adesso rispetto alla scadenza reale
+    _remainingTime = expirationTime.difference(DateTime.now());
+
+    // Se l'utente riapre l'app e il tempo è già scaduto nel frattempo:
     if (_remainingTime.inSeconds <= 0) {
-      _remainingTime = const Duration(minutes: 30);
+      _remainingTime = Duration.zero;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _showTimeoutDialog();
+      });
+      return;
     }
 
     _scheduleTimeoutNotification(_remainingTime);
 
+    // Timer periodico che scala basandosi sull'orologio reale
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_remainingTime.inSeconds > 0) {
+      final currentRemaining = expirationTime.difference(DateTime.now());
+
+      if (currentRemaining.inSeconds > 0) {
         if (mounted) {
-          setState(() => _remainingTime -= const Duration(seconds: 1));
+          setState(() => _remainingTime = currentRemaining);
         }
       } else {
         _timer?.cancel();
+        if (mounted) {
+          setState(() => _remainingTime = Duration.zero);
+        }
         _showTimeoutDialog();
       }
     });
@@ -231,7 +285,7 @@ class _TaskScreenState extends State<TaskScreen> {
     if (!hasPermission) return;
 
     if (_currentPosition == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ricerca posizione GPS in corso...')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Searching for GPS location...')));
       return;
     }
 
@@ -257,19 +311,21 @@ class _TaskScreenState extends State<TaskScreen> {
           'lng': _currentPosition!.longitude,
           'payload': savedFilePath,
         };
-
+        // --- SALVATAGGIO TEMPORANEO IN LOCALE (CACHE) ---
+        await OfflineCacheService.saveReadingLocally("${widget.jobId}_$name", newRecord);
+        // ------------------------------------------------
         setState(() {
           _collectedData[name]?.add(newRecord);
         });
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dato acquisito con successo!'), backgroundColor: Colors.green));
+          //ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Data successfully acquired!'), backgroundColor: Colors.green));
         }
       }
     } catch (e) {
       debugPrint("Errore durante l'acquisizione: $e");
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Errore: $e'), backgroundColor: Colors.red));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
       }
     }
   }
@@ -311,20 +367,20 @@ class _TaskScreenState extends State<TaskScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text("Dato Acquisito", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.blue)),
+                const Text("Acquired Data", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.blue)),
                 const Divider(),
                 const SizedBox(height: 10),
                 Text(File(filePath).readAsStringSync(), style: const TextStyle(fontFamily: 'monospace', fontSize: 14)),
                 const SizedBox(height: 20),
                 Align(
                     alignment: Alignment.centerRight,
-                    child: TextButton(onPressed: () => Navigator.pop(context), child: const Text("CHIUDI"))
+                    child: TextButton(onPressed: () => Navigator.pop(context), child: const Text("CLOSE"))
                 )
               ]),
         ),
       ));
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Anteprima non disponibile per questo file.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Preview not available for this file.')));
     }
   }
 
@@ -332,32 +388,44 @@ class _TaskScreenState extends State<TaskScreen> {
     final bool? shouldExit = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Annullare la missione?'),
-        content: const Text('Se esci ora perderai tutti i dati raccolti finora.\nSei sicuro di voler annullare il lavoro?'),
+        title: const Text('Abort the mission?'),
+        content: const Text('If you exit now, you will lose all the data collected so far. \nAre you sure you want to cancel the work?'),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('NO, CONTINUA')),
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('NO, CONTINUE')),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
             style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('SÌ, ANNULLA'),
+            child: const Text('YES, CANCEL'),
           ),
         ],
       ),
     );
     if (shouldExit == true && mounted) {
+      // --- PULIZIA DELLA CACHE LOCALE HIVE ALL'ABORT DELLA MISSIONE ---
+      for (var sensor in widget.sensors) {
+        final name = sensor['name'] ?? 'sensor';
+        OfflineCacheService.clearLocalReadings("${widget.jobId}_$name");
+      }
+      OfflineCacheService.clearLocalDeadline("${widget.jobId}_deadline");
+
       await _cancelNotification();
       Navigator.of(context).pop();
     }
   }
 
   void _showTimeoutDialog() {
+    // --- PULIZIA CACHE LOCALE (Tempo scaduto, missione fallita/annullata) ---
+    for (var sensor in widget.sensors) {
+      final name = sensor['name'] ?? 'sensor';
+      OfflineCacheService.clearLocalReadings("${widget.jobId}_$name");
+    }
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Text('Tempo Scaduto!'),
-        content: const Text('Il tempo limite per questa missione è terminato. Il lavoro sarà annullato.'),
+        title: const Text('Time\'s up!'),
+        content: const Text('The time limit for this mission has expired. The task will be cancelled.'),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         actions: [
           ElevatedButton(
@@ -366,7 +434,7 @@ class _TaskScreenState extends State<TaskScreen> {
               Navigator.of(context).pop();
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
-            child: const Text('TORNA ALLA MAPPA'),
+            child: const Text('RETURN TO THE MAP'),
           ),
         ],
       ),
@@ -379,7 +447,7 @@ class _TaskScreenState extends State<TaskScreen> {
 
     if (totalCollected == 0 && (question == null || _questionController.text.isEmpty)) {
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Nessun dato raccolto da inviare!'))
+          const SnackBar(content: Text('No collected data to send!'))
       );
       return;
     }
@@ -387,15 +455,15 @@ class _TaskScreenState extends State<TaskScreen> {
     bool? confirmSubmit = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Inviare i dati?'),
-        content: Text('Hai completato $totalCollected task.\nVuoi concludere e inviare la missione al server?'),
+        title: const Text('Send the data?'),
+        content: Text('You have completed $totalCollected task.\nDo you want to complete and send the mission to the server?'),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('ANNULLA')),
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('CANCEL')),
           ElevatedButton(
             onPressed: () => Navigator.of(context).pop(true),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[700], foregroundColor: Colors.white),
-            child: const Text('CONFERMA E INVIA'),
+            child: const Text('CONFIRM AND SEND'),
           ),
         ],
       ),
@@ -415,7 +483,7 @@ class _TaskScreenState extends State<TaskScreen> {
               children: [
                 CircularProgressIndicator(),
                 SizedBox(height: 16),
-                Text("Invio dati al server in corso..."),
+                Text("Sending data to the server..."),
               ],
             ),
           ),
@@ -430,7 +498,12 @@ class _TaskScreenState extends State<TaskScreen> {
         collectedData: _collectedData,
         answer: _questionController.text,
       );
-
+      // --- PULIZIA CACHE LOCALE (Sincronizzazione completata) ---
+      for (var sensor in widget.sensors) {
+        final name = sensor['name'] ?? 'sensor';
+        await OfflineCacheService.clearLocalReadings("${widget.jobId}_$name");
+      }
+      // ---------------------------------------------------------
       if (!mounted) return;
       Navigator.of(context).pop(); // Chiude il caricamento
 
@@ -454,7 +527,7 @@ class _TaskScreenState extends State<TaskScreen> {
           // Consideriamo comunque completata la missione perché i sensori sono arrivati
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Missione completata (con avviso sul questionario)! 🚀'),
+              content: Text('Mission completed -- '),
               backgroundColor: Colors.orange,
             ),
           );
@@ -498,7 +571,7 @@ class _TaskScreenState extends State<TaskScreen> {
       child: Scaffold(
         backgroundColor: Colors.grey[100],
         appBar: AppBar(
-          title: const Text("Raccolta Dati"),
+          title: const Text("Data Collection"),
           backgroundColor: Colors.white,
           foregroundColor: Colors.black,
           elevation: 0,
@@ -533,6 +606,28 @@ class _TaskScreenState extends State<TaskScreen> {
         body: SafeArea(
           child: Column(
             children: [
+              if (!_isWorkerInBounds())
+                Container(
+                  margin: const EdgeInsets.only(bottom: 20),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red[50],
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.red, width: 1.5),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.warning, color: Colors.red),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          "WARNING: You are outside the permitted campaign area (Out of Bounds)! Return to the area to collect data.",
+                          style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(20.0),
@@ -546,7 +641,7 @@ class _TaskScreenState extends State<TaskScreen> {
 
                       ...widget.sensors.map((sensor) {
                         final name = sensor['name'] ?? 'sensore';
-                        final instruction = sensor['instruction'] ?? 'Nessuna istruzione';
+                        final instruction = sensor['instruction'] ?? 'No istruction';
                         final timeInterval = sensor['timeInterval'] ?? 0;
                         final spaceInterval = sensor['spaceInterval'] ?? 0;
                         final maxReadings = sensor['maxReadings'] ?? 1;
@@ -581,7 +676,7 @@ class _TaskScreenState extends State<TaskScreen> {
                                         children: [
                                           Text(name.toUpperCase(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                                           if (timeConstraint.isNotEmpty || spaceConstraint.isNotEmpty)
-                                            Text("Vincoli: $timeConstraint$spaceConstraint", style: TextStyle(fontSize: 12, color: Colors.red[700])),
+                                            Text("Constraints: $timeConstraint$spaceConstraint", style: TextStyle(fontSize: 12, color: Colors.red[700])),
                                         ],
                                       ),
                                     ),
@@ -598,12 +693,26 @@ class _TaskScreenState extends State<TaskScreen> {
                                 const SizedBox(height: 16),
 
                                 ElevatedButton.icon(
-                                  onPressed: (isCompleted || !isReady) ? null : () => _executeTask(sensor),
-                                  icon: Icon(isCompleted ? Icons.check : (!isReady ? Icons.hourglass_bottom : Icons.add_circle_outline)),
-                                  label: Text(isCompleted ? "Completato" : (!isReady ? "In attesa vincoli..." : "Raccogli Dato")),
+                                  // Se è completato, non è pronto, OPPURE È FUORI ZONA, disabilitiamo il bottone!
+                                  onPressed: (isCompleted || !isReady || !_isWorkerInBounds()) ? null : () => _executeTask(sensor),
+                                  icon: Icon(
+                                    isCompleted
+                                        ? Icons.check
+                                        : (!isReady
+                                        ? Icons.hourglass_bottom
+                                        : (!_isWorkerInBounds() ? Icons.location_off : Icons.add_circle_outline)),
+                                  ),
+                                  label: Text(
+                                      isCompleted
+                                          ? "Completed"
+                                          : (!isReady
+                                          ? "Waiting for constraints..."
+                                          : (!_isWorkerInBounds() ? "Out of Bounds" : "Collect Data"))
+                                  ),
                                   style: ElevatedButton.styleFrom(
                                     minimumSize: const Size(double.infinity, 45),
-                                    backgroundColor: isCompleted ? Colors.green : Colors.blue[700],
+                                    // Se è fuori zona diventa grigio, se è completato verde, altrimenti blu
+                                    backgroundColor: !_isWorkerInBounds() ? Colors.grey : (isCompleted ? Colors.green : Colors.blue[700]),
                                     foregroundColor: Colors.white,
                                     disabledBackgroundColor: Colors.grey[300],
                                     disabledForegroundColor: Colors.grey[600],
@@ -616,7 +725,7 @@ class _TaskScreenState extends State<TaskScreen> {
                                   const SizedBox(height: 16),
                                   const Divider(),
                                   const SizedBox(height: 8),
-                                  const Text("Dati acquisiti:", style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
+                                  const Text("Acquired data:", style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
                                   const SizedBox(height: 8),
                                   ...items.map((item) {
                                     DateTime dt = DateTime.parse(item['timestamp']);
@@ -634,12 +743,12 @@ class _TaskScreenState extends State<TaskScreen> {
                                         dense: true,
                                         leading: Icon(Icons.insert_drive_file, color: Colors.blue[400]),
                                         title: Text(payloadPath.split('/').last, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                        subtitle: Text("Ore: $ora", style: const TextStyle(fontSize: 12)),
+                                        subtitle: Text("Time: $ora", style: const TextStyle(fontSize: 12)),
                                         onTap: () => _openPreview(payloadPath),
                                         trailing: IconButton(
                                           icon: const Icon(Icons.delete_outline, color: Colors.red),
                                           onPressed: () => _deleteCollectedItem(name, item),
-                                          tooltip: "Elimina dato",
+                                          tooltip: "Delete data",
                                         ),
                                       ),
                                     );
@@ -666,7 +775,7 @@ class _TaskScreenState extends State<TaskScreen> {
                                   children: [
                                     Icon(Icons.help_outline, color: Colors.blue),
                                     SizedBox(width: 8),
-                                    Text("Rispondi alla domanda", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue)),
+                                    Text("Answer the question.", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue)),
                                   ],
                                 ),
                                 const SizedBox(height: 12),
@@ -675,7 +784,7 @@ class _TaskScreenState extends State<TaskScreen> {
                                 TextField(
                                   controller: _questionController,
                                   decoration: InputDecoration(
-                                    hintText: "Scrivi qui la tua risposta...",
+                                    hintText: "Write your answer here...",
                                     filled: true,
                                     fillColor: Colors.white,
                                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
@@ -707,7 +816,7 @@ class _TaskScreenState extends State<TaskScreen> {
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     ),
-                    child: const Text("INVIA DATI", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    child: const Text("SEND DATA", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                   ),
                 ),
               )
@@ -715,6 +824,20 @@ class _TaskScreenState extends State<TaskScreen> {
           ),
         ),
       ),
+    );
+  }
+  // Metodo per verificare se il worker è dentro l'area consentita (Poligono + Buffer)
+  bool _isWorkerInBounds() {
+    if (_currentPosition == null) return true;
+
+    var bufferRaw = widget.campaignData['buffer'];
+    double bufferMeters = bufferRaw != null ? double.tryParse(bufferRaw.toString()) ?? 0.0 : 0.0;
+
+    return GeoUtils.isPointInBounds(
+      currentLat: _currentPosition!.latitude,
+      currentLng: _currentPosition!.longitude,
+      geojson: widget.campaignData['geojson'],
+      bufferMeters: bufferMeters,
     );
   }
 }

@@ -5,6 +5,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 
+import '../../services/api_service.dart';
+import '../../utils/geo_utils.dart';
 import 'task_screen.dart';
 
 class MissionDetailsScreen extends StatefulWidget {
@@ -50,7 +52,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
   Future<void> _loadMissionDataFromBackend() async {
     try {
       final url = Uri.parse(
-          'https://10.0.2.2:5000/worker/campaign/getCampaignForJob?campaignId=${widget.campaignId}&slotId=${widget.slotId}&workerId=${widget.workerId}&jobId=${widget.jobId}'
+          '${ApiService.baseUrl}/worker/campaign/getCampaignForJob?campaignId=${widget.campaignId}&slotId=${widget.slotId}&workerId=${widget.workerId}&jobId=${widget.jobId}'
       );
 
       final response = await http.get(url);
@@ -144,40 +146,11 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
           });
         }
       } catch (e) {
-        debugPrint("Timeout GPS: Impossibile ottenere la posizione esatta al momento.");
+        debugPrint("GPS timeout: Unable to obtain the exact location at the moment.");
       }
     }
   }
 
-  bool _isPointInsidePolygon(LatLng point, List polygon) {
-    if (polygon.isEmpty) return false;
-
-    int intersectCount = 0;
-    for (int i = 0; i < polygon.length; i++) {
-      LatLng vertA = polygon[i];
-      LatLng vertB = polygon[(i + 1) % polygon.length];
-
-      if (_rayCastIntersect(point, vertA, vertB)) {
-        intersectCount++;
-      }
-    }
-    return (intersectCount % 2) == 1;
-  }
-
-  bool _rayCastIntersect(LatLng point, LatLng vertA, LatLng vertB) {
-    double px = point.longitude, py = point.latitude;
-    double ax = vertA.longitude, ay = vertA.latitude;
-    double bx = vertB.longitude, by = vertB.latitude;
-
-    if (py == ay || py == by) py += 0.00000001;
-    if (py < ay && py < by) return false;
-    if (py > ay && py > by) return false;
-    if (px > ax && px > bx) return false;
-    if (px < ax && px < bx) return true;
-
-    double intersectX = ax + ((py - ay) / (by - ay)) * (bx - ax);
-    return px <= intersectX;
-  }
 
   IconData _getSensorIcon(String sensorName) {
     switch (sensorName.toLowerCase()) {
@@ -251,7 +224,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                     if (_userLocation != null) {
                       _mapController.move(_userLocation!, 16.0);
                     } else {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cerco la tua posizione...')));
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Looking for your location...')));
                       _requestLocationImmediately();
                     }
                   },
@@ -280,7 +253,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (_campaignData == null) return const Scaffold(body: Center(child: Text("Errore: Nessuna missione trovata.")));
+    if (_campaignData == null) return const Scaffold(body: Center(child: Text("Error: No mission found.")));
 
     final campaignType = _campaignData!['campaignType'] ?? 'Basic';
     final isPositional = campaignType == 'Pos';
@@ -290,7 +263,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
     return Scaffold(
       backgroundColor: Colors.grey[100],
       appBar: AppBar(
-        title: const Text("Dettagli Missione"),
+        title: const Text("Mission Details"),
         backgroundColor: Colors.white,
         foregroundColor: Colors.black,
         elevation: 0,
@@ -318,18 +291,18 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                           const SizedBox(height: 12),
                           Text(description, style: TextStyle(fontSize: 16, color: Colors.grey[800], height: 1.5)),
                           const SizedBox(height: 30),
-                          const Text("Cosa dovrai raccogliere:", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                          const Text("What you will need to collect:", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 12),
 
                           ..._sensors.map((sensor) {
                             final name = sensor['name'] ?? 'Sensore';
-                            final instruction = sensor['instruction'] ?? 'Nessuna istruzione';
+                            final instruction = sensor['instruction'] ?? 'No instructions';
                             final timeInterval = sensor['timeInterval'] ?? 0;
                             final spaceInterval = sensor['spaceInterval'] ?? 0;
                             final maxReadings = sensor['maxReadings'] ?? 1;
 
-                            String timeConstraint = timeInterval > 0 ? "⏱ Ogni $timeInterval s  " : "";
-                            String spaceConstraint = spaceInterval > 0 ? "📏 Ogni $spaceInterval m" : "";
+                            String timeConstraint = timeInterval > 0 ? "⏱ Every $timeInterval s  " : "";
+                            String spaceConstraint = spaceInterval > 0 ? "📏 Every $spaceInterval m" : "";
 
                             return Card(
                               margin: const EdgeInsets.only(bottom: 12),
@@ -385,20 +358,38 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                 child: ElevatedButton(
                   onPressed: () {
                     if (isPositional && !_hasLocationPermission) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Permessi GPS necessari.')));
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('GPS permissions required.')));
                       return;
                     }
 
                     if (isPositional) {
                       if (_userLocation == null) {
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('GPS non trovato, usa il mirino rosso sulla mappa per forzare la ricerca.')));
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('GPS not found; use the red crosshair on the map to force a search.')));
                         return;
                       }
 
-                      bool isInside = _isPointInsidePolygon(_userLocation!, _targetPoints);
-                      if (!isInside) {
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Avvicinati! Sei fuori dall\'area.'), backgroundColor: Colors.red));
-                        return;
+                      if (isPositional) {
+                        if (_userLocation == null) {
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('GPS not found; use the red crosshair on the map to force a search.')));
+                          return;
+                        }
+
+                        // Leggiamo il buffer dal JSON della campagna
+                        var bufferRaw = _campaignData!['buffer'];
+                        double bufferMeters = bufferRaw != null ? double.tryParse(bufferRaw.toString()) ?? 0.0 : 0.0;
+
+                        // Usiamo il nuovo file centrale di controllo
+                        bool isInside = GeoUtils.isPointInBounds(
+                          currentLat: _userLocation!.latitude,
+                          currentLng: _userLocation!.longitude,
+                          geojson: _campaignData!['geojson'],
+                          bufferMeters: bufferMeters,
+                        );
+
+                        if (!isInside) {
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Come closer! You\'re outside the area.'), backgroundColor: Colors.red));
+                          return;
+                        }
                       }
                     }
 
@@ -423,7 +414,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   ),
-                  child: const Text("Inizia Missione", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  child: const Text("Start Mission", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 ),
               ),
             )

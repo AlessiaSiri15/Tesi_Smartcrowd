@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import '../../services/api_service.dart';
+import 'campaign_jobs_page.dart';
 import 'login_screen.dart';
+import 'edit_campagna_dialog.dart';
+import 'add_campaign_page.dart';
+
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({Key? key}) : super(key: key);
@@ -51,6 +55,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
         backgroundColor: Colors.redAccent,
       ),
     );
+  }
+
+  // Funzione per aprire il dialog di modifica della campagna
+  void _apriDialogModifica(Map<String, dynamic> campagna) async {
+    final result = await showDialog(
+      context: context,
+      builder: (context) => EditCampagnaDialog(campagna: campagna),
+    );
+
+    // Se la modifica è andata a buon fine (restituisce true), ricarichiamo le campagne dal server
+    if (result == true) {
+      _loadCampaigns();
+    }
   }
 
   @override
@@ -147,38 +164,124 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     return const Center(child: Text('No campaigns found on the server.'));
                   }
 
-                  return ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    itemCount: filteredCampaigns.length,
-                    itemBuilder: (context, index) {
-                      final campagna = filteredCampaigns[index];
-                      final title = campagna['title'] ?? 'No Title';
-                      final description = campagna['description'] ?? '';
 
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 12.0),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.all(16.0),
-                          title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                          subtitle: Padding(
-                            padding: const EdgeInsets.only(top: 8.0),
-                            child: Text(description, maxLines: 2, overflow: TextOverflow.ellipsis),
-                          ),
-                          trailing: const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.blue),
-                          onTap: () {
-                            // Qui potrai aprire la pagina di dettaglio o valutazione dei job di questa campagna
-                          },
-                        ),
-                      );
+                  return RefreshIndicator(
+                    onRefresh: () async {
+                      // Chiamiamo la funzione che ricarica le campagne dal server
+                      _loadCampaigns();
+                      // Attendiamo che il Future completi per far sparire l'animazione di caricamento
+                      await _campaignsFuture;
                     },
+                    child: ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      itemCount: filteredCampaigns.length,
+                      itemBuilder: (context, index) {
+                        final campagna = filteredCampaigns[index];
+                        final title = campagna['title'] ?? 'No Title';
+                        final description = campagna['description'] ?? '';
+
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 12.0),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                            title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                            subtitle: Padding(
+                              padding: const EdgeInsets.only(top: 8.0),
+                              child: Text(description, maxLines: 2, overflow: TextOverflow.ellipsis),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _buildCampaignStatusBadge(campagna),
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  icon: const Icon(Icons.edit, color: Colors.blue),
+                                  onPressed: () => _apriDialogModifica(campagna),
+                                ),
+                              ],
+                            ),
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => CampaignDetailPage(campaign: campagna),
+                                ),
+                              );
+                            },
+                          ),
+                        );
+                      },
+                    ),
                   );
                 },
               ),
             ),
           ],
         ),
+        floatingActionButton: FloatingActionButton(
+          onPressed: () async {
+            // 1. Apriamo la pagina di creazione e aspettiamo che l'utente la chiuda
+            final result = await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => const AddCampaignPage()),
+            );
+
+            // 2. Se l'utente ha salvato con successo (restituisce true), ricarichiamo la lista dal server
+            if (result == true) {
+              _loadCampaigns();
+            }
+          },
+          backgroundColor: Colors.blue,
+          foregroundColor: Colors.white,
+          child: const Icon(Icons.add, size: 28),
+        ),
       ),
+    );
+  }
+  // Metodo per calcolare il pallino di stato basato su date e contatori dei job
+  Widget _buildCampaignStatusBadge(Map<String, dynamic> campaign) {
+    DateTime now = DateTime.now();
+    DateTime? begin = campaign['begin'] != null ? DateTime.parse(campaign['begin']) : null;
+    DateTime? end = campaign['end'] != null ? DateTime.parse(campaign['end']) : null;
+
+    int totalJobs = campaign['totalJobs'] ?? 0;
+    int completedJobs = campaign['completedJobs'] ?? 0;
+
+    Color badgeColor = Colors.grey;
+    String statusText = "Unknown";
+
+    // 1. Controlliamo se è scaduta (la data odierna è successiva alla data di fine 'end')
+    if (end != null && now.isAfter(end)) {
+      badgeColor = Colors.red;
+      statusText = "Expired";
+    }
+    // 2. Controlliamo se è completata (tutti i job previsti sono stati completati, se ce ne sono)
+    else if (totalJobs > 0 && completedJobs >= totalJobs) {
+      badgeColor = Colors.blue;
+      statusText = "Completed";
+    }
+    // 3. Controlliamo se non è ancora iniziata (la data odierna è precedente a 'begin')
+    else if (begin != null && now.isBefore(begin)) {
+      badgeColor = Colors.orange;
+      statusText = "Upcoming";
+    }
+    // 4. Altrimenti è considerata Attiva
+    else {
+      badgeColor = Colors.green;
+      statusText = "Active";
+    }
+
+    return Tooltip(
+        message: statusText,
+        child: Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            color: badgeColor,
+            shape: BoxShape.circle,
+          ),
+        ),
     );
   }
 }
