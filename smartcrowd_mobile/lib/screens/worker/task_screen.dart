@@ -86,17 +86,30 @@ class _TaskScreenState extends State<TaskScreen> {
 
     await _flutterLocalNotificationsPlugin.initialize(settings: initializationSettings);
 
-    await _flutterLocalNotificationsPlugin
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestNotificationsPermission();
+    // 1. Chiediamo i permessi passando attraverso la specifica Android
+    final androidPlugin = _flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
 
-    await _flutterLocalNotificationsPlugin
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestExactAlarmsPermission();
+    await androidPlugin?.requestNotificationsPermission();
+    await androidPlugin?.requestExactAlarmsPermission();
+
+    // 2. Creiamo il canale sullo specifico plugin Android
+    const AndroidNotificationChannel channel = AndroidNotificationChannel(
+      'timer_channel',
+      'Timer Missione',
+      description: 'Mission expiration notices',
+      importance: Importance.max,
+    );
+
+    await androidPlugin?.createNotificationChannel(channel);
   }
 
   Future<void> _scheduleTimeoutNotification(Duration totalRemainingTime) async {
+    // Calcoliamo quanto manca alla soglia dei 5 minuti dalla fine
     final notifyDuration = totalRemainingTime - const Duration(minutes: 5);
+
+    debugPrint("⏱️ [NOTIFICHE] Tempo totale missione: ${totalRemainingTime.inMinutes} minuti");
+    debugPrint("⏱️ [NOTIFICHE] Mancano ${notifyDuration.inSeconds} secondi prima di inviare l'avviso.");
 
     if (notifyDuration.inSeconds > 0) {
       final scheduledDate = tz.TZDateTime.now(tz.local).add(notifyDuration);
@@ -120,9 +133,12 @@ class _TaskScreenState extends State<TaskScreen> {
           ),
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         );
+        debugPrint("✅ [NOTIFICHE] Avviso programmato con successo per le: $scheduledDate");
       } catch (e) {
-        debugPrint("Errore notifiche: $e");
+        debugPrint("❌ [NOTIFICHE] Errore nella schedulazione: $e");
       }
+    } else {
+      debugPrint("⚠️ [NOTIFICHE] La missione dura meno di 5 minuti o la soglia è già passata, notifica saltata.");
     }
   }
 
