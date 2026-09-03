@@ -6,14 +6,16 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
-
 import '../../services/offline_cache_service.dart';
 import '../../utils/geo_utils.dart';
 import '../../widgets/media_preview_dialogs.dart';
 import '../../services/sensor_service.dart';
 import '../../services/api_service.dart';
 import '../welcome_screen.dart';
+import '../../widgets/sensor_task_card.dart';
 
+/// rappresenta la schermata principale in cui il worker esegue
+/// la missione raccogliendo i dati dai sensori richiesti e monitorando il tempo e la posizione.
 class TaskScreen extends StatefulWidget {
   final String campaignId;
   final String workerId;
@@ -38,8 +40,9 @@ class TaskScreen extends StatefulWidget {
 
 class _TaskScreenState extends State<TaskScreen> {
   final SensorService _sensorService = SensorService();
+  // Genera un ID univoco per la notifica locale basato sull'hash del jobId
   int get _notificationId => widget.jobId.hashCode;
-  // Per i dati raccolti localmente prima dell'invio finale
+  // Mappa che memorizza i dati raccolti localmente prima dell'invio finale al server
   Map<String, List<Map<String, dynamic>>> _collectedData = {};
 
   final TextEditingController _questionController = TextEditingController();
@@ -59,7 +62,7 @@ class _TaskScreenState extends State<TaskScreen> {
     _initMissionTimer();
     _startLocationStream();
   }
-
+  /// Inizializza la struttura dei dati recuperando eventuali letture salvate in precedenza nella cache locale (Hive)
   void _initCollectedDataStructure() {
     for (var sensor in widget.sensors) {
       final name = sensor['name'] ?? 'sensor';
@@ -77,7 +80,7 @@ class _TaskScreenState extends State<TaskScreen> {
     _questionController.dispose();
     super.dispose();
   }
-
+  /// Configura il plugin delle notifiche locali, i fuso orari e i permessi di Android
   Future<void> _initNotifications() async {
     tz.initializeTimeZones();
     try {
@@ -85,13 +88,13 @@ class _TaskScreenState extends State<TaskScreen> {
       final String currentTimeZoneName = DateTime.now().timeZoneName;
       final Duration timeZoneOffset = DateTime.now().timeZoneOffset;
 
-      debugPrint("🌍 [NOTIFICHE] Timezone nativa rilevata: $currentTimeZoneName (Offset: $timeZoneOffset)");
+      debugPrint("[NOTIFICHE] Timezone nativa rilevata: $currentTimeZoneName (Offset: $timeZoneOffset)");
 
       // 2. Impostiamo la location locale in base all'offset del telefono
       // (Questo mappa automaticamente il fuso orario reale del device senza scrivere stringhe fisse)
       tz.setLocalLocation(tz.getLocation(_getTimeZoneIdFromOffset(timeZoneOffset)));
     } catch (e) {
-      debugPrint("⚠️ [NOTIFICHE] Errore rilevamento timezone, fallback su UTC: $e");
+      debugPrint("[NOTIFICHE] Errore rilevamento timezone, fallback su UTC: $e");
       tz.setLocalLocation(tz.UTC);
     }
     const AndroidInitializationSettings initializationSettingsAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -133,8 +136,8 @@ class _TaskScreenState extends State<TaskScreen> {
     // Calcoliamo quanto manca alla soglia dei 5 minuti dalla fine
     final notifyDuration = totalRemainingTime - const Duration(minutes: 5);
 
-    debugPrint("⏱️ [NOTIFICHE] Tempo totale missione: ${totalRemainingTime.inMinutes} minuti");
-    debugPrint("⏱️ [NOTIFICHE] Mancano ${notifyDuration.inSeconds} secondi prima di inviare l'avviso.");
+    debugPrint(" [NOTIFICHE] Tempo totale missione: ${totalRemainingTime.inMinutes} minuti");
+    debugPrint(" [NOTIFICHE] Mancano ${notifyDuration.inSeconds} secondi prima di inviare l'avviso.");
 
     if (notifyDuration.inSeconds > 0) {
       final scheduledDate = tz.TZDateTime.now(tz.local).add(notifyDuration);
@@ -158,19 +161,19 @@ class _TaskScreenState extends State<TaskScreen> {
           ),
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         );
-        debugPrint("✅ [NOTIFICHE] Avviso programmato con successo per le: $scheduledDate");
+        debugPrint("[NOTIFICHE] Avviso programmato con successo per le: $scheduledDate");
       } catch (e) {
-        debugPrint("❌ [NOTIFICHE] Errore nella schedulazione: $e");
+        debugPrint("[NOTIFICHE] Errore nella schedulazione: $e");
       }
     } else {
-      debugPrint("⚠️ [NOTIFICHE] La missione dura meno di 5 minuti o la soglia è già passata, notifica saltata.");
+      debugPrint("[NOTIFICHE] La missione dura meno di 5 minuti o la soglia è già passata, notifica saltata.");
     }
   }
-
+  /// Cancella la notifica programmata associata a questa missione
   Future<void> _cancelNotification() async {
     await _flutterLocalNotificationsPlugin.cancel(id: _notificationId);
   }
-
+  /// Inizializza e gestisce il timer di scadenza della missione, recuperando o salvando la scadenza in Hive
   void _initMissionTimer() {
     _timer?.cancel();
 
@@ -259,14 +262,14 @@ class _TaskScreenState extends State<TaskScreen> {
       }
     });
   }
-
+  /// Converte un oggetto Duration in una stringa formattata leggibile (es. MM:SS o HH:MM:SS)
   String _formatDuration(Duration duration) {
     String twoDigits(int n) => n.toString().padLeft(2, "0");
     String minutes = twoDigits(duration.inMinutes.remainder(60));
     String seconds = twoDigits(duration.inSeconds.remainder(60));
     return duration.inHours > 0 ? "${duration.inHours}:$minutes:$seconds" : "$minutes:$seconds";
   }
-
+  /// Avvia lo stream di geolocalizzazione verificando preventivamente lo stato del GPS e i permessi
   Future<void> _startLocationStream() async {
     bool serviceEnabled;
     LocationPermission permission;
@@ -276,7 +279,7 @@ class _TaskScreenState extends State<TaskScreen> {
     if (!serviceEnabled) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('⚠️ Please enable GPS/Location services.'), backgroundColor: Colors.orange),
+          const SnackBar(content: Text('Please enable GPS/Location services.'), backgroundColor: Colors.orange),
         );
       }
       return;
@@ -307,7 +310,7 @@ class _TaskScreenState extends State<TaskScreen> {
       return;
     }
 
-    // 4. Se arriviamo qui, i permessi sono stati concessi! Avviamo lo stream.
+    // 4. Se arriviamo qui, i permessi sono stati concessi. Avviamo lo stream.
     const LocationSettings locationSettings = LocationSettings(
       accuracy: LocationAccuracy.high,
       distanceFilter: 1,
@@ -319,7 +322,7 @@ class _TaskScreenState extends State<TaskScreen> {
       }
     });
   }
-
+  /// Valuta se un sensore è pronto per una nuova misurazione in base ai vincoli temporali o spaziali
   bool _isSensorReady(Map<String, dynamic> sensor) {
     final name = sensor['name'] ?? '';
     final timeInterval = sensor['timeInterval'] ?? 0;
@@ -346,7 +349,7 @@ class _TaskScreenState extends State<TaskScreen> {
 
     return true;
   }
-
+  /// Esegue la raccolta dei dati per un sensore specifico (foto, video, audio o sensore hardware)
   Future<void> _executeTask(Map<String, dynamic> sensor) async {
     String name = sensor['name'] ?? '';
     bool hasPermission = await _sensorService.checkAndRequestPermissions(name, context);
@@ -381,7 +384,6 @@ class _TaskScreenState extends State<TaskScreen> {
         };
         // --- SALVATAGGIO TEMPORANEO IN LOCALE (CACHE) ---
         await OfflineCacheService.saveReadingLocally("${widget.jobId}_$name", newRecord);
-        // ------------------------------------------------
         setState(() {
           _collectedData[name]?.add(newRecord);
         });
@@ -397,7 +399,7 @@ class _TaskScreenState extends State<TaskScreen> {
       }
     }
   }
-
+  /// Elimina un elemento di dati precedentemente raccolto e cancella il file fisico associato
   Future<void> _deleteCollectedItem(String sensorName, Map<String, dynamic> record) async {
     try {
       final file = File(record['payload']);
@@ -412,7 +414,7 @@ class _TaskScreenState extends State<TaskScreen> {
       _collectedData[sensorName]?.remove(record);
     });
   }
-
+  /// Apre un dialog di anteprima per visualizzare il contenuto multimediale o testuale del file acquisito
   void _openPreview(String filePath) {
     final path = filePath.toLowerCase();
 
@@ -451,7 +453,7 @@ class _TaskScreenState extends State<TaskScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Preview not available for this file.')));
     }
   }
-
+  /// Mostra un dialog di conferma quando l'utente tenta di uscire o abortire la missione in corso
   Future<void> _showExitConfirmation() async {
     final bool? shouldExit = await showDialog<bool>(
       context: context,
@@ -481,7 +483,7 @@ class _TaskScreenState extends State<TaskScreen> {
       Navigator.of(context).pop();
     }
   }
-
+  /// Gestisce la scadenza del tempo limite mostrando un dialog bloccante e pulendo la cache locale
   void _showTimeoutDialog() async{
     // --- PULIZIA CACHE LOCALE (Tempo scaduto, missione fallita/annullata) ---
     for (var sensor in widget.sensors) {
@@ -512,7 +514,7 @@ class _TaskScreenState extends State<TaskScreen> {
       ),
     );
   }
-
+  /// Valida i dati raccolti, chiede conferma all'utente e invia la missione al server tramite ApiService
   Future<void> _submitData() async {
     int totalCollected = _collectedData.values.fold(0, (sum, list) => sum + list.length);
     final question = widget.campaignData['question'];
@@ -618,7 +620,7 @@ class _TaskScreenState extends State<TaskScreen> {
       }
     }
   }
-
+  /// Restituisce l'icona appropriata in base al nome del sensore
   IconData _getSensorIcon(String sensorName) {
     switch (sensorName.toLowerCase()) {
       case 'photo': return Icons.camera_alt;
@@ -712,124 +714,24 @@ class _TaskScreenState extends State<TaskScreen> {
                       Text(description, style: TextStyle(fontSize: 16, color: Colors.grey[800], height: 1.5)),
                       const SizedBox(height: 30),
 
+                      // 👉 QUI È LA MAGIA: Al posto di tutta la card infinita, usiamo il nuovo componente!
                       ...widget.sensors.map((sensor) {
                         final name = sensor['name'] ?? 'sensore';
-                        final instruction = sensor['instruction'] ?? 'No istruction';
-                        final timeInterval = sensor['timeInterval'] ?? 0;
-                        final spaceInterval = sensor['spaceInterval'] ?? 0;
-                        final maxReadings = sensor['maxReadings'] ?? 1;
-
                         final List<Map<String, dynamic>> items = _collectedData[name] ?? [];
-                        final int collectedCount = items.length;
-                        final isCompleted = collectedCount >= maxReadings;
+                        final maxReadings = sensor['maxReadings'] ?? 1;
+                        final isCompleted = items.length >= maxReadings;
                         final isReady = _isSensorReady(sensor);
 
-                        String timeConstraint = timeInterval > 0 ? "⏱ ${timeInterval}s  " : "";
-                        String spaceConstraint = spaceInterval > 0 ? "📏 ${spaceInterval}m" : "";
-
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 16),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            side: BorderSide(color: isCompleted ? Colors.green : Colors.grey.shade300, width: isCompleted ? 2 : 1),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(16.0),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(_getSensorIcon(name), size: 28, color: isCompleted ? Colors.green : Colors.blue[700]),
-                                    const SizedBox(width: 16),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(name.toUpperCase(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                                          if (timeConstraint.isNotEmpty || spaceConstraint.isNotEmpty)
-                                            Text("Constraints: $timeConstraint$spaceConstraint", style: TextStyle(fontSize: 12, color: Colors.red[700])),
-                                        ],
-                                      ),
-                                    ),
-                                    Text(
-                                      "$collectedCount / $maxReadings",
-                                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: isCompleted ? Colors.green : Colors.grey[700]),
-                                    ),
-                                  ],
-                                ),
-                                if (instruction.isNotEmpty) ...[
-                                  const SizedBox(height: 12),
-                                  Text(instruction, style: TextStyle(color: Colors.grey[800], fontStyle: FontStyle.italic)),
-                                ],
-                                const SizedBox(height: 16),
-
-                                ElevatedButton.icon(
-                                  // Se è completato, non è pronto, OPPURE È FUORI ZONA, disabilitiamo il bottone!
-                                  onPressed: (isCompleted || !isReady || !_isWorkerInBounds()) ? null : () => _executeTask(sensor),
-                                  icon: Icon(
-                                    isCompleted
-                                        ? Icons.check
-                                        : (!isReady
-                                        ? Icons.hourglass_bottom
-                                        : (!_isWorkerInBounds() ? Icons.location_off : Icons.add_circle_outline)),
-                                  ),
-                                  label: Text(
-                                      isCompleted
-                                          ? "Completed"
-                                          : (!isReady
-                                          ? "Waiting for constraints..."
-                                          : (!_isWorkerInBounds() ? "Out of Bounds" : "Collect Data"))
-                                  ),
-                                  style: ElevatedButton.styleFrom(
-                                    minimumSize: const Size(double.infinity, 45),
-                                    // Se è fuori zona diventa grigio, se è completato verde, altrimenti blu
-                                    backgroundColor: !_isWorkerInBounds() ? Colors.grey : (isCompleted ? Colors.green : Colors.blue[700]),
-                                    foregroundColor: Colors.white,
-                                    disabledBackgroundColor: Colors.grey[300],
-                                    disabledForegroundColor: Colors.grey[600],
-                                    elevation: 0,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                  ),
-                                ),
-
-                                if (items.isNotEmpty) ...[
-                                  const SizedBox(height: 16),
-                                  const Divider(),
-                                  const SizedBox(height: 8),
-                                  const Text("Acquired data:", style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
-                                  const SizedBox(height: 8),
-                                  ...items.map((item) {
-                                    DateTime dt = DateTime.parse(item['timestamp']);
-                                    String ora = "${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}:${dt.second.toString().padLeft(2,'0')}";
-                                    String payloadPath = item['payload'] ?? '';
-
-                                    return Container(
-                                      margin: const EdgeInsets.only(bottom: 8),
-                                      decoration: BoxDecoration(
-                                        color: Colors.grey[50],
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(color: Colors.grey.shade200),
-                                      ),
-                                      child: ListTile(
-                                        dense: true,
-                                        leading: Icon(Icons.insert_drive_file, color: Colors.blue[400]),
-                                        title: Text(payloadPath.split('/').last, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                        subtitle: Text("Time: $ora", style: const TextStyle(fontSize: 12)),
-                                        onTap: () => _openPreview(payloadPath),
-                                        trailing: IconButton(
-                                          icon: const Icon(Icons.delete_outline, color: Colors.red),
-                                          onPressed: () => _deleteCollectedItem(name, item),
-                                          tooltip: "Delete data",
-                                        ),
-                                      ),
-                                    );
-                                  }).toList(),
-                                ]
-                              ],
-                            ),
-                          ),
+                        return SensorTaskCard(
+                          sensor: sensor,
+                          collectedItems: items,
+                          isCompleted: isCompleted,
+                          isReady: isReady,
+                          isInBounds: _isWorkerInBounds(),
+                          onExecuteTask: () => _executeTask(sensor),
+                          onDeleteItem: (item) => _deleteCollectedItem(name, item),
+                          onOpenPreview: (path) => _openPreview(path),
+                          getSensorIcon: _getSensorIcon,
                         );
                       }).toList(),
 

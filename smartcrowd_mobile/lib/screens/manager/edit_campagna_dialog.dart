@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../services/api_service.dart';
 
+/// rappresenta un modale (AlertDialog) che permette al manager
+/// di modificare i dati principali di una campagna esistente (come titolo e descrizione).
 class EditCampagnaDialog extends StatefulWidget {
   // Mappiamo i dati dinamici della campagna ricevuti dal server (JSON / Map)
   final Map<String, dynamic> campagna;
@@ -19,7 +21,7 @@ class _EditCampagnaDialogState extends State<EditCampagnaDialog> {
   @override
   void initState() {
     super.initState();
-    // Leggiamo i campi in base alle chiavi JSON restituite da MongoDB (es. 'title', 'description')
+    // Leggiamo i campi in base alle chiavi JSON restituite da MongoDB
     _titoloController = TextEditingController(text: widget.campagna['title'] ?? '');
     _descrizioneController = TextEditingController(text: widget.campagna['description'] ?? '');
   }
@@ -66,10 +68,10 @@ class _EditCampagnaDialogState extends State<EditCampagnaDialog> {
                 _isLoading = true;
               });
 
-              // Estrapoliamo l'ID della campagna dal documento MongoDB (_id o id)
+              // Estrapoliamo l'ID della campagna dal documento MongoDB
               final campaignId = widget.campagna['_id'] ?? widget.campagna['id'];
 
-              // Chiamata API al server del professore sulla rotta /api/crowdsourcer/editCampaign
+              // Chiamata API al server sulla rotta /api/crowdsourcer/editCampaign
               bool success = await ApiService.editCampaign(
                 campaignId: campaignId.toString(),
                 title: _titoloController.text.trim(),

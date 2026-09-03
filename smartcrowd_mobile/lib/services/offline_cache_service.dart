@@ -1,6 +1,5 @@
 import 'package:hive/hive.dart';
 
-/// [OfflineCacheService]
 /// Servizio di caching locale basato su Hive per garantire la persistenza
 /// offline dei dati raccolti dai sensori e la gestione dello stato temporale delle missioni.
 class OfflineCacheService {
@@ -13,7 +12,7 @@ class OfflineCacheService {
     List<dynamic> existingReadings = List.from(_box.get(jobId, defaultValue: []));
     existingReadings.add(readingData);
     await _box.put(jobId, existingReadings);
-    print("💾 Dato salvato temporaneamente in locale per il job: $jobId");
+    print(" Dato salvato temporaneamente in locale per il job: $jobId");
   }
 
   /// Recupera l'elenco di tutte le letture salvate offline in precedenza per uno specifico job.
@@ -25,7 +24,7 @@ class OfflineCacheService {
   /// in seguito a una sincronizzazione riuscita con il server remoto.
   static Future<void> clearLocalReadings(String jobId) async {
     await _box.delete(jobId);
-    print("🗑️ Cache locale pulita per il job: $jobId (Sincronizzato con il server!)");
+    print("🗑 Cache locale pulita per il job: $jobId (Sincronizzato con il server!)");
   }
 
   // --- NUOVI METODI PER IL TIMER PERSISTENTE ---

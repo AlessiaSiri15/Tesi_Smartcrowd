@@ -6,10 +6,8 @@ import 'package:http/io_client.dart';
 import 'package:path_provider/path_provider.dart';
 
 class ApiService {
-  //static const String baseUrl = "https://10.0.2.2:5000";
-  //static const String baseUrl = "https://192.168.178.26:5000";
-  //static const String baseUrl = "https://HpAle15:5000";
-// Box di Hive per le preferenze utente
+
+  // Box di Hive per le preferenze utente
   static Box get _prefsBox => Hive.box('user_prefs_box');
   static const String _baseUrlKey = 'custom_base_url';
 
@@ -23,7 +21,7 @@ class ApiService {
   /// Salva il nuovo indirizzo del server in modo persistente nel dispositivo
   static Future<void> setBaseUrl(String newUrl) async {
     await _prefsBox.put(_baseUrlKey, newUrl);
-    print("🌐 BaseUrl aggiornata e salvata in locale: $newUrl");
+    print(" BaseUrl aggiornata e salvata in locale: $newUrl");
   }
 
   // Variabile per salvare manualmente il cookie di sessione (connect.sid)
@@ -58,20 +56,20 @@ class ApiService {
         }),
       );
 
-      print("📡 RISPOSTA LOGIN: ${response.statusCode} - ${response.body}");
+      print("RISPOSTA LOGIN: ${response.statusCode} - ${response.body}");
 
       if (response.statusCode == 200) {
         // Estraiamo il cookie 'connect.sid' dagli headers della risposta del server
         final rawCookie = response.headers['set-cookie'];
         if (rawCookie != null) {
           _sessionCookie = rawCookie.split(';').first;
-          print("🍪 Cookie di sessione salvato: $_sessionCookie");
+          print("Cookie di sessione salvato: $_sessionCookie");
         }
         return true;
       }
       return false;
     } catch (e) {
-      print("❌ ERRORE DI CONNESSIONE AL LOGIN: $e");
+      print("ERRORE DI CONNESSIONE AL LOGIN: $e");
       return false;
     }
   }
@@ -85,7 +83,7 @@ class ApiService {
         headers: _getHeaders(),
       );
 
-      print("📡 RISPOSTA GET CAMPAIGNS: ${response.statusCode} - ${response.body}");
+      print("RISPOSTA GET CAMPAIGNS: ${response.statusCode} - ${response.body}");
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -98,7 +96,7 @@ class ApiService {
       }
       return [];
     } catch (e) {
-      print("❌ ERRORE NEL RECUPERO CAMPAGNE: $e");
+      print(" ERRORE NEL RECUPERO CAMPAGNE: $e");
       return [];
     }
   }
@@ -127,7 +125,7 @@ class ApiService {
         }
         return false;
       } catch (e) {
-        print("❌ ERRORE NELLA MODIFICA CAMPAGNA: $e");
+        print("ERRORE NELLA MODIFICA CAMPAGNA: $e");
         return false;
       }
     }
@@ -166,7 +164,7 @@ class ApiService {
         }
       };
 
-      print("📡 INVIO NUOVA CAMPAGNA: $bodyData");
+      print(" INVIO NUOVA CAMPAGNA: $bodyData");
 
       final response = await client.post(
         Uri.parse('$baseUrl/api/crowdsourcer/createCampaign'),
@@ -174,14 +172,14 @@ class ApiService {
         body: jsonEncode(bodyData),
       );
 
-      print("📡 RISPOSTA CREATE CAMPAIGN: ${response.statusCode} - ${response.body}");
+      print("RISPOSTA CREATE CAMPAIGN: ${response.statusCode} - ${response.body}");
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         return true;
       }
       return false;
     } catch (e) {
-      print("❌ ERRORE NELLA CREAZIONE CAMPAGNA: $e");
+      print(" ERRORE NELLA CREAZIONE CAMPAGNA: $e");
       return false;
     }
   }
@@ -195,7 +193,7 @@ class ApiService {
         headers: _getHeaders(),
       );
 
-      print("📡 RISPOSTA GET JOBS: ${response.statusCode} - ${response.body}");
+      print("RISPOSTA GET JOBS: ${response.statusCode} - ${response.body}");
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -203,7 +201,7 @@ class ApiService {
       }
       return {};
     } catch (e) {
-      print("❌ ERRORE NEL RECUPERO JOBS: $e");
+      print("ERRORE NEL RECUPERO JOBS: $e");
       return {};
     }
   }
@@ -216,7 +214,7 @@ class ApiService {
         headers: _getHeaders(),
       );
 
-      print("📡 RISPOSTA GET SENSOR DATA: ${response.statusCode} - ${response.body}");
+      print(" RISPOSTA GET SENSOR DATA: ${response.statusCode} - ${response.body}");
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -226,7 +224,7 @@ class ApiService {
       }
       return [];
     } catch (e) {
-      print("❌ ERRORE NEL RECUPERO SENSOR DATA: $e");
+      print(" ERRORE NEL RECUPERO SENSOR DATA: $e");
       return [];
     }
   }
@@ -250,66 +248,12 @@ class ApiService {
         }),
       );
 
-      print("📡 RISPOSTA RATE JOB: ${response.statusCode} - ${response.body}");
+      print(" RISPOSTA RATE JOB: ${response.statusCode} - ${response.body}");
       return response.statusCode == 200;
     } catch (e) {
-      print("❌ ERRORE NELLA VALUTAZIONE DEL JOB: $e");
+      print(" ERRORE NELLA VALUTAZIONE DEL JOB: $e");
       return false;
     }
-  }
-// --- DOWNLOAD / RECUPERO MEDIA FILE (FOTO, AUDIO, VIDEO) ---
-  static Future downloadMediaFile({
-    required String sensorName,
-    required String payloadId,
-  }) async {
-    final client = _getClient();
-    final String lowerName = sensorName.toLowerCase();
-
-    String endpoint = "worker/sensorData/getPhoto";
-    String extension = "jpg";
-
-    if (lowerName.contains('video')) {
-      endpoint = "api/crowdsourcer/getVideo";
-      extension = "mp4";
-    } else if (lowerName.contains('audio')) {
-      endpoint = "worker/sensorData/getAudio";
-      extension = "mp3";
-    } else {
-      endpoint = "worker/sensorData/getPhoto";
-    }
-
-    final String url = '$baseUrl/$endpoint?id=$payloadId';
-
-    try {
-      print("📡 RICHIESTA DOWNLOAD FILE: $url");
-
-      final request = http.Request('GET', Uri.parse(url));
-      request.headers.addAll(_getHeaders());
-
-      if (lowerName.contains('video') || lowerName.contains('audio')) {
-        request.headers['Range'] = 'bytes=0-999999999';
-      }
-
-      final streamedResponse = await client.send(request);
-
-      if (streamedResponse.statusCode == 200 || streamedResponse.statusCode == 206) {
-        final directory = await getTemporaryDirectory();
-        final filePath = '${directory.path}/media_${payloadId}_${DateTime.now().millisecondsSinceEpoch}.$extension';
-        final file = File(filePath);
-
-        final sink = file.openWrite();
-        await streamedResponse.stream.pipe(sink);
-        await sink.close();
-
-        print("✅ File scaricato con successo in locale: $filePath");
-        return file;
-      } else {
-        print("❌ Errore server download media: ${streamedResponse.statusCode}");
-      }
-    } catch (e) {
-      print("❌ ERRORE NEL DOWNLOAD DEL MEDIA: $e");
-    }
-    return null;
   }
 
   // --- SUBMIT MISSION (WORKER) ---
@@ -366,13 +310,13 @@ class ApiService {
             body: jsonEncode(body),
           );
 
-          print("📡 RISPOSTA SENSORE [JSON] $sensorName: ${response.statusCode} - ${response.body}");
+          print("RISPOSTA SENSORE [JSON] $sensorName: ${response.statusCode} - ${response.body}");
 
           if (response.statusCode >= 400) {
             throw Exception("Errore dal server (${response.statusCode}) sul sensore $sensorName: ${response.body}");
           }
         } catch (e) {
-          print("❌ ERRORE CRITICO SUL SENSORE [JSON] $sensorName: $e");
+          print(" ERRORE CRITICO SUL SENSORE [JSON] $sensorName: $e");
           rethrow;
         }
 
@@ -388,7 +332,7 @@ class ApiService {
           "lng": lng
         });
 
-        // Aggiungiamo eventuali headers di cookie se necessario anche al multipart
+        //  eventuali headers di cookie se necessario anche al multipart
         if (_sessionCookie != null) {
           request.headers['Cookie'] = _sessionCookie!;
         }
@@ -404,7 +348,7 @@ class ApiService {
       }
     }
 
-    // 2. INVIO RISPOSTA TESTUALE (QUESTIONARIO)
+    // 2. INVIO RISPOSTA TESTUALE (se presente)
     if (answer != null && answer.isNotEmpty) {
       final response = await client.post(
         Uri.parse('$baseUrl/worker/campaign/postJobAnswer'),

@@ -58,7 +58,7 @@ class DownloadService {
       );
 
     } catch (e) {
-      print("❌ Errore durante la generazione del CSV: $e");
+      print("Errore durante la generazione del CSV: $e");
     }
   }
 }

@@ -44,12 +44,6 @@ class ServerConfigHelper {
 
                 if (context.mounted) {
                   Navigator.pop(context);
-    /*ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('URL aggiornato a: $newUrl'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );*/
                 }
               }
             },

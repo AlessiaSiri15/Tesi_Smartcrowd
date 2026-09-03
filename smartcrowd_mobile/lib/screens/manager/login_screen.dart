@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'dashboard_page.dart';
 import '../../services/api_service.dart';
 
+/// rappresenta la schermata di autenticazione per i manager/amministratori
+/// della piattaforma SmartCrowd, consentendo l'accesso inserendo username e password.
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({Key? key}) : super(key: key);
 
@@ -10,6 +13,7 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  // Controller per la gestione dei campi di testo per username e password
   final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
 
@@ -17,6 +21,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isPasswordVisible = false;
   bool _isLoading = false;
 
+  /// Esegue la logica di autenticazione comunicando con il backend tramite ApiService
   Future<void> _login() async {
     String username = _usernameController.text.trim();
     String password = _passwordController.text.trim();
@@ -25,13 +30,14 @@ class _LoginScreenState extends State<LoginScreen> {
       _errorMessage = null;
     });
 
+// Validazione preventiva: controlla che i campi non siano vuoti
     if (username.isEmpty || password.isEmpty) {
       setState(() {
         _errorMessage = "Fill in all the fields to log in.";
       });
       return;
     }
-
+// Attiva lo stato di caricamento (mostra l'indicatore sul bottone)
     setState(() {
       _isLoading = true;
     });
@@ -40,19 +46,12 @@ class _LoginScreenState extends State<LoginScreen> {
       bool success = await ApiService.login(username, password);
 
       if (!mounted) return;
-
+// Disattiva lo stato di caricamento al termine della risposta
       setState(() {
         _isLoading = false;
       });
 
       if (success) {
-        /*ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Access granted!"),
-            backgroundColor: Colors.green,
-          ),
-        );*/
-
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (context) => const DashboardScreen()),
@@ -70,7 +69,7 @@ class _LoginScreenState extends State<LoginScreen> {
       });
     }
   }
-
+// Rilascio delle risorse dei controller di testo per evitare memory leak
   @override
   void dispose() {
     _usernameController.dispose();

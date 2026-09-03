@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../services/api_service.dart';
-import 'add_sensori.dart'; // Assicurati che il percorso sia corretto rispetto alla cartella
-import 'map_editor_page.dart'; // Assicurati che il percorso sia corretto rispetto alla cartella
-
+import 'add_sensori.dart';
+import 'map_editor_page.dart';
+///  rappresenta la schermata che permette ai manager di creare
+/// una nuova campagna di crowdsourcing, configurandone titolo, tipo, date, confini geografici, sensori e vincoli temporali.
 class AddCampaignPage extends StatefulWidget {
   const AddCampaignPage({super.key});
 
@@ -12,7 +13,6 @@ class AddCampaignPage extends StatefulWidget {
 }
 
 class _AddCampaignPageState extends State<AddCampaignPage> {
-  // CORRETTO: Tipizzato esplicitamente come FormState per far funzionare il validate()
   final GlobalKey<FormState> _formKey = GlobalKey();
 
   final _titoloController = TextEditingController();
@@ -73,7 +73,7 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
     // Fallback estremo: se l'utente ha scritto un numero puro senza due punti (es. minuti o secondi)
     final soloCifre = int.tryParse(valore.replaceAll(RegExp(r'\D'), ''));
     if (soloCifre != null) {
-      return soloCifre * 60; // Lo consideriamo in minuti per sicurezza
+      return soloCifre * 60; //  in minuti per sicurezza
     }
 
     return null;
@@ -126,9 +126,8 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
         _isLoading = true;
       });
 
-// Leggiamo brutalmente quello che c'è scritto nel controller del tempo
       String testoTempo = _tempoController.text.trim();
-      print("🚨 VALORE GREZZO NEL TEXTFIELD DEL TEMPO: '$testoTempo'");
+      print(" VALORE GREZZO NEL TEXTFIELD DEL TEMPO: '$testoTempo'");
 
       int totalSeconds = 0;
       if (testoTempo.contains(':')) {
@@ -141,7 +140,7 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
         }
       }
 
-      print("🚨 SECONDI TOTALI CONVERTITI: $totalSeconds");
+      print(" SECONDI TOTALI CONVERTITI: $totalSeconds");
 
       // Se per qualche motivo è 0 o vuoto, forziamo 15 minuti (900 secondi) per il test
       if (totalSeconds <= 0) {
@@ -152,7 +151,7 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
       DateTime timeToCompleteDate = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true).add(Duration(seconds: totalSeconds));
 
       String formattedTTC = timeToCompleteDate.toIso8601String();
-      print("🚨 STRINGA ISO FINALE INVIATA AL SERVER: $formattedTTC");
+      print(" STRINGA ISO FINALE INVIATA AL SERVER: $formattedTTC");
       bool success = await ApiService.createCampaign(
         title: _titoloController.text.trim(),
         description: _descrizioneController.text.trim(),
@@ -162,7 +161,7 @@ class _AddCampaignPageState extends State<AddCampaignPage> {
         buffer: _bufferSelezionato ?? 100,
         totalJobs: int.tryParse(_numPosizioneController.text) ?? 1,
         sensors: _sensori,
-        timeToComplete: timeToCompleteDate.toIso8601String(), // Passiamo la stringa ISO generata dall'oggetto DateTime UTC
+        timeToComplete: timeToCompleteDate.toIso8601String(),
         question: _domandaController.text.trim().isEmpty ? null : _domandaController.text.trim(),
         geojsonCoordinates: _listaPuntiMappa,
       );

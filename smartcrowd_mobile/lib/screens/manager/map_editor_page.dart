@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-
+/// consente all'utente di visualizzare e disegnare/modificare
+/// i confini geografici (bounding polygon) di una campagna direttamente su una mappa interattiva
 class MapEditorPage extends StatefulWidget {
   final List<dynamic> initialBounds;
 
@@ -12,11 +13,12 @@ class MapEditorPage extends StatefulWidget {
 }
 
 class _MapEditorPageState extends State<MapEditorPage> {
-  List _bounds = [];
+  List _bounds = []; // Lista interna dei punti convertiti in oggetti LatLng di latlong2
 
   @override
   void initState() {
     super.initState();
+    // Conversione e parsing dei confini iniziali ricevuti dal server/chiamante
     _bounds = widget.initialBounds.map((coord) {
       if (coord is List && coord.length >= 2) {
         return LatLng(coord[1].toDouble(), coord[0].toDouble());
@@ -54,7 +56,7 @@ class _MapEditorPageState extends State<MapEditorPage> {
                 },
               ),
               children: [
-                // Sostituito con le tile standard di OpenStreetMap (gratuite e senza watermark)
+                // Layer delle Tile di OpenStreetMap
                 TileLayer(
                   urlTemplate: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
                   subdomains: const ['a', 'b', 'c'],

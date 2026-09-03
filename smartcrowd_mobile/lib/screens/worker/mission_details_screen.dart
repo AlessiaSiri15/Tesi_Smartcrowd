@@ -4,11 +4,12 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
-
 import '../../services/api_service.dart';
 import '../../utils/geo_utils.dart';
 import 'task_screen.dart';
 
+/// mostra i dettagli di una specifica missione assegnata al worker,
+/// incluse le informazioni generali, i sensori richiesti, l'area geografica su mappa e i controlli GPS obbligatori.
 class MissionDetailsScreen extends StatefulWidget {
   final String campaignId;
   final String workerId;
@@ -37,18 +38,17 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
   LatLng? _userLocation;
   bool _hasLocationPermission = false;
   final MapController _mapController = MapController();
-
   @override
   void initState() {
     super.initState();
     _initScreen();
   }
-
+  /// Avvia l'inizializzazione della schermata caricando i dati dal server e richiedendo la posizione GPS
   Future<void> _initScreen() async {
     await _loadMissionDataFromBackend();
     _requestLocationImmediately();
   }
-
+  /// Esegue una richiesta HTTP al backend per prelevare i dati della campagna e del job associato
   Future<void> _loadMissionDataFromBackend() async {
     try {
       final url = Uri.parse(
@@ -114,7 +114,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
       }
     }
   }
-
+  /// Verifica obbligatoria del GPS attivo e dei permessi di localizzazione, mostrando un dialog bloccante se spento
   Future<void> _requestLocationImmediately() async {
       bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
 
@@ -124,7 +124,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
           context: context,
           barrierDismissible: false,
           builder: (context) => AlertDialog(
-            title: const Text('⚠️ GPS Required'),
+            title: const Text(' GPS Required'),
             content: const Text('Location services (GPS) are turned off. You must enable them to participate in this campaign.'),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             actions: [
@@ -185,7 +185,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
       }
     }
 
-
+  /// Restituisce l'icona corrispondente al tipo di sensore richiesto
   IconData _getSensorIcon(String sensorName) {
     switch (sensorName.toLowerCase()) {
       case 'photo': return Icons.camera_alt;
@@ -194,7 +194,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
       default: return Icons.sensors;
     }
   }
-
+  /// Costruisce la sezione della mappa interattiva (FlutterMap) con il poligono di area e la posizione del worker
   Widget _buildMapSection() {
     return SizedBox(
       height: 250,
@@ -412,7 +412,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                         var bufferRaw = _campaignData!['buffer'];
                         double bufferMeters = bufferRaw != null ? double.tryParse(bufferRaw.toString()) ?? 0.0 : 0.0;
 
-                        // Usiamo il nuovo file centrale di controllo
                         bool isInside = GeoUtils.isPointInBounds(
                           currentLat: _userLocation!.latitude,
                           currentLng: _userLocation!.longitude,

@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:audioplayers/audioplayers.dart';
-import '../../services/api_service.dart';
-import '../../services/media_service.dart';
+import '../services/api_service.dart';
+import '../services/media_service.dart';
 
 class MediaDialogHelper {
   static void show(BuildContext context, String sensorName, dynamic payload) {
@@ -213,7 +213,7 @@ class _MediaDialogContentState extends State<_MediaDialogContent> {
                   style: TextStyle(color: Colors.red, fontSize: 12),
                 )
 
-              // 3. AUDIO (Ora gestito tramite file locale scaricato con successo)
+              // 3. AUDIO (gestito tramite file locale scaricato con successo)
               else if (_lowerName.contains('audio'))
                   Column(
                     mainAxisSize: MainAxisSize.min,

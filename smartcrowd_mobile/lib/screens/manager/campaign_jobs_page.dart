@@ -3,6 +3,9 @@ import '../../services/api_service.dart';
 import 'job_data_dialog.dart';
 import 'job_rate_dialog.dart';
 
+/// rappresenta la schermata di dettaglio di una campagna (lato manager),
+/// organizzata con schede (Tab) per suddividere i job in base al loro stato: Completed, Review e Failed.
+///
 class CampaignDetailPage extends StatefulWidget {
   final Map<String, dynamic> campaign;
 
@@ -23,6 +26,7 @@ class _CampaignDetailPageState extends State<CampaignDetailPage> with SingleTick
   @override
   void initState() {
     super.initState();
+    // Inizializza il TabController per gestire le 3 tab dei job
     _tabController = TabController(length: 3, vsync: this);
     _fetchJobs();
   }
@@ -43,6 +47,7 @@ class _CampaignDetailPageState extends State<CampaignDetailPage> with SingleTick
     List<dynamic> tmpRev = [];
     List<dynamic> tmpFail = [];
 
+// Categorizzazione dei job in base al loro stato corrente
     for (var job in jobs) {
       switch (job['status']) {
         case "RATED":
@@ -150,7 +155,7 @@ class _CampaignDetailPageState extends State<CampaignDetailPage> with SingleTick
       itemBuilder: (context, index) {
         final job = jobs[index];
 
-        // Calcoliamo la data limite di valutazione (7 giorni dalla creazione, come faceva il codice React del prof)
+        // Calcoliamo la data limite di valutazione (7 giorni dalla creazione)
         String rateBeforeStr = "";
         if (job['createdAt'] != null) {
           try {
@@ -169,7 +174,7 @@ class _CampaignDetailPageState extends State<CampaignDetailPage> with SingleTick
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // Informazioni a sinistra (Worker ID ed eventuale scadenza o motivo di fallimento)
+                // Informazioni a sinistra
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -197,7 +202,7 @@ class _CampaignDetailPageState extends State<CampaignDetailPage> with SingleTick
                 ),
                 const SizedBox(width: 10),
 
-                // Pulsanti a destra (SHOW DATA verde e RATE arancione se in review)
+                // Pulsanti a destra
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
