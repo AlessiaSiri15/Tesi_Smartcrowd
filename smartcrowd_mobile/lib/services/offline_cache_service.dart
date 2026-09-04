@@ -54,6 +54,6 @@ class OfflineCacheService {
       final name = sensor['name'] ?? 'sensor';
       await clearLocalReadings("${jobId}_$name");
     }
-    print("🧹 [CACHE] Pulizia totale completata per il job: $jobId");
+    print(" [CACHE] Pulizia totale completata per il job: $jobId");
   }
 }
