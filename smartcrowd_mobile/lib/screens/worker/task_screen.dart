@@ -480,7 +480,10 @@ class _TaskScreenState extends State<TaskScreen> {
       OfflineCacheService.clearLocalDeadline("${widget.jobId}_deadline");
       await OfflineCacheService.clearJobCompletely(widget.jobId, widget.sensors);
       await _cancelNotification();
-      Navigator.of(context).pop();
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (context) => const WelcomeScreen()),
+            (Route<dynamic> route) => false,
+      );
     }
   }
   /// Gestisce la scadenza del tempo limite mostrando un dialog bloccante e pulendo la cache locale
