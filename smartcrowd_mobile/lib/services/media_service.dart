@@ -17,7 +17,6 @@ class MediaService {
     if (lowerName.contains('video')) {
       return "${ApiService.baseUrl}/api/crowdsourcer/getVideo?id=$payloadId";
     } else if (lowerName.contains('audio')) {
-      // Usiamo lo stesso prefisso /api/crowdsourcer/ che abbiamo testato con successo!
       return "${ApiService.baseUrl}/api/crowdsourcer/getAudio?id=$payloadId";
     } else {
       return "${ApiService.baseUrl}/worker/sensorData/getPhoto?id=$payloadId";
@@ -57,7 +56,8 @@ class MediaService {
         // Determinazione dell'estensione del file in base al tipo di sensore
         String extension = "jpg";
         if (lowerName.contains('audio')) {
-          extension = "mp3";
+          //extension = "mp3";
+          extension = "wav";
         } else if (lowerName.contains('video')) {
           extension = "mp4";
         }
@@ -71,13 +71,13 @@ class MediaService {
         await streamedResponse.stream.pipe(sink);
         await sink.close();
 
-        print("✅ File scaricato con successo in locale: $filePath");
+        print("File scaricato con successo in locale: $filePath");
         return file;
       } else {
-        print("❌ Errore server download media: ${streamedResponse.statusCode}");
+        print("Errore server download media: ${streamedResponse.statusCode}");
       }
     } catch (e) {
-      print("❌ ERRORE NEL DOWNLOAD DEL MEDIA: $e");
+      print("ERRORE NEL DOWNLOAD DEL MEDIA: $e");
     }
     return null;
   }

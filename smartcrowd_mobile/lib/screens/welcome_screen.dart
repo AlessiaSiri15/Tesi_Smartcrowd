@@ -4,8 +4,8 @@ import 'worker/mission_details_screen.dart';
 import 'manager/login_screen.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../widgets/server_config_helper.dart';
 
-/// [WelcomeScreen]
 /// Schermata iniziale (Landing Page) dell'applicazione lato Worker.
 /// Fornisce l'accesso rapido alla scansione del QR code per avviare una missione
 /// e un'opzione di reindirizzamento al pannello di login per i gestori (Crowdsourcer).
@@ -35,10 +35,10 @@ class WelcomeScreen extends StatelessWidget {
                 );
 
                 if (!launched) {
-                  print("❌ Impossibile lanciare l'URL direttamente");
+                  print(" Impossibile lanciare l'URL direttamente");
                 }
               } catch (e) {
-                print("❌ Errore eccezione apertura link: $e");
+                print(" Errore eccezione apertura link: $e");
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(content: Text('Error: $e')),
                 );
@@ -55,15 +55,24 @@ class WelcomeScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 40),
-              const Text(
-                'Welcome',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 36,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
+
+              // --- GESTURE DETECTOR PER LA CONFIGURAZIONE IP ---
+              // Tenendo premuto il dito sulla scritta "Welcome", si aprirà il popup per inserire l'IP
+              GestureDetector(
+                onLongPress: () {
+                  ServerConfigHelper.showConfigDialog(context);
+                },
+                child: const Text(
+                  'Welcome',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 36,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
                 ),
               ),
+
               const Spacer(),
               // Pulsante principale per avviare la scansione del QR code della missione
               ElevatedButton.icon(
@@ -79,7 +88,6 @@ class WelcomeScreen extends StatelessWidget {
                   if (result != null && result is String && context.mounted) {
 
                     // Estrariamo i parametri dai segmenti dell'URL del QR code:
-                    // Es: https://localhost:3000/sensorCollect/campaignId/slotId/workerId/jobId
                     Uri uri = Uri.parse(result);
                     List<String> segments = uri.pathSegments;
 

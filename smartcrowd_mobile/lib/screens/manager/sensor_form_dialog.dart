@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+/// rappresenta un modale (AlertDialog) che consente all'utente
+/// di configurare e aggiungere un nuovo sensore (con relative letture, intervalli e istruzioni) a una campagna.
 class SensorFormDialog extends StatefulWidget {
   final List<String> disponibili; // Lista dei tipi di sensori ancora non usati
   const SensorFormDialog({super.key, required this.disponibili});
@@ -25,6 +27,7 @@ class _SensorFormDialogState extends State<SensorFormDialog> {
 
   @override
   void dispose() {
+    // Pulizia dei controller di testo per evitare memory leak quando il dialog viene chiuso
     _readingsController.dispose();
     _timeIntervalController.dispose();
     _spaceIntervalController.dispose();
@@ -34,7 +37,7 @@ class _SensorFormDialogState extends State<SensorFormDialog> {
 
   @override
   Widget build(BuildContext context) {
-    // Controllo identico a React per mostrare il campo istruzioni
+// Controllo condizionale per mostrare il campo istruzioni solo per i sensori multimediali
     final bool showInstructions = _chosenType == "Photo" ||
         _chosenType == "Video" ||
         _chosenType == "Audio";

@@ -1,6 +1,5 @@
 import 'package:hive/hive.dart';
 
-/// [OfflineCacheService]
 /// Servizio di caching locale basato su Hive per garantire la persistenza
 /// offline dei dati raccolti dai sensori e la gestione dello stato temporale delle missioni.
 class OfflineCacheService {
@@ -13,7 +12,7 @@ class OfflineCacheService {
     List<dynamic> existingReadings = List.from(_box.get(jobId, defaultValue: []));
     existingReadings.add(readingData);
     await _box.put(jobId, existingReadings);
-    print("💾 Dato salvato temporaneamente in locale per il job: $jobId");
+    print(" Dato salvato temporaneamente in locale per il job: $jobId");
   }
 
   /// Recupera l'elenco di tutte le letture salvate offline in precedenza per uno specifico job.
@@ -25,7 +24,7 @@ class OfflineCacheService {
   /// in seguito a una sincronizzazione riuscita con il server remoto.
   static Future<void> clearLocalReadings(String jobId) async {
     await _box.delete(jobId);
-    print("🗑️ Cache locale pulita per il job: $jobId (Sincronizzato con il server!)");
+    print("🗑 Cache locale pulita per il job: $jobId (Sincronizzato con il server!)");
   }
 
   // --- NUOVI METODI PER IL TIMER PERSISTENTE ---
@@ -43,5 +42,18 @@ class OfflineCacheService {
   /// Cancella il riferimento alla scadenza temporale quando la missione giunge al termine o viene annullata.
   static Future<void> clearLocalDeadline(String key) async {
     await _box.delete(key);
+  }
+
+  /// Pulisce completamente tutta la cache locale (sia letture dei sensori che deadline) associata a un job.
+  static Future<void> clearJobCompletely(String jobId, List<dynamic> sensors) async {
+    // 1. Cancella la deadline del timer
+    await clearLocalDeadline("${jobId}_deadline");
+
+    // 2. Cancella le letture per ogni sensore della campagna
+    for (var sensor in sensors) {
+      final name = sensor['name'] ?? 'sensor';
+      await clearLocalReadings("${jobId}_$name");
+    }
+    print(" [CACHE] Pulizia totale completata per il job: $jobId");
   }
 }

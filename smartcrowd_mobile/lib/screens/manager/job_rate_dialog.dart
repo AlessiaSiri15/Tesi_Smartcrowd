@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../services/api_service.dart';
 
+/// rappresenta un modale (AlertDialog) che permette al manager
+/// di valutare (rate) un job completato da un worker, esprimendo un giudizio ("OK" o "NOT OK") e inserendo un feedback testuale.
 class JobRateDialog extends StatefulWidget {
   final Map<String, dynamic> job;
   final VoidCallback onRated;
@@ -20,7 +22,6 @@ class _JobRateDialogState extends State<JobRateDialog> {
     setState(() => _isLoading = true);
     final jobId = widget.job['_id'] ?? widget.job['id'];
 
-    // Nell'app del professore, 'OK' solitamente corrisponde a promote = true
     bool promote = (_selectedRating == "OK");
 
     final success = await ApiService.rateJob(

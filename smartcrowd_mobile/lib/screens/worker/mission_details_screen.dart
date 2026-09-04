@@ -4,11 +4,12 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
-
 import '../../services/api_service.dart';
 import '../../utils/geo_utils.dart';
 import 'task_screen.dart';
 
+/// mostra i dettagli di una specifica missione assegnata al worker,
+/// incluse le informazioni generali, i sensori richiesti, l'area geografica su mappa e i controlli GPS obbligatori.
 class MissionDetailsScreen extends StatefulWidget {
   final String campaignId;
   final String workerId;
@@ -37,18 +38,17 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
   LatLng? _userLocation;
   bool _hasLocationPermission = false;
   final MapController _mapController = MapController();
-
   @override
   void initState() {
     super.initState();
     _initScreen();
   }
-
+  /// Avvia l'inizializzazione della schermata caricando i dati dal server e richiedendo la posizione GPS
   Future<void> _initScreen() async {
     await _loadMissionDataFromBackend();
     _requestLocationImmediately();
   }
-
+  /// Esegue una richiesta HTTP al backend per prelevare i dati della campagna e del job associato
   Future<void> _loadMissionDataFromBackend() async {
     try {
       final url = Uri.parse(
@@ -114,44 +114,78 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
       }
     }
   }
-
+  /// Verifica obbligatoria del GPS attivo e dei permessi di localizzazione, mostrando un dialog bloccante se spento
   Future<void> _requestLocationImmediately() async {
-    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) return;
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
 
-    LocationPermission permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-
-    if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
-      if (mounted) setState(() => _hasLocationPermission = true);
-
-      try {
-        Position? lastKnown = await Geolocator.getLastKnownPosition();
-        if (lastKnown != null && mounted) {
-          setState(() {
-            _userLocation = LatLng(lastKnown.latitude, lastKnown.longitude);
-          });
-        }
-
-        Position currentPosition = await Geolocator.getCurrentPosition(
-          desiredAccuracy: LocationAccuracy.high,
-          timeLimit: const Duration(seconds: 5),
+      // Se il GPS è spento, mostriamo un dialog bloccante finché l'utente non lo attiva
+      while (!serviceEnabled && mounted) {
+        await showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => AlertDialog(
+            title: const Text(' GPS Required'),
+            content: const Text('Location services (GPS) are turned off. You must enable them to participate in this campaign.'),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  await Geolocator.openLocationSettings();
+                },
+                child: const Text('OPEN SETTINGS'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.blue[700], foregroundColor: Colors.white),
+                onPressed: () async {
+                  serviceEnabled = await Geolocator.isLocationServiceEnabled();
+                  if (mounted && serviceEnabled) {
+                    Navigator.of(context).pop();
+                  }
+                },
+                child: const Text('RETRY'),
+              ),
+            ],
+          ),
         );
-
-        if (mounted) {
-          setState(() {
-            _userLocation = LatLng(currentPosition.latitude, currentPosition.longitude);
-          });
+        if (!serviceEnabled) {
+          serviceEnabled = await Geolocator.isLocationServiceEnabled();
         }
-      } catch (e) {
-        debugPrint("GPS timeout: Unable to obtain the exact location at the moment.");
+      }
+
+      // Ora che il servizio è attivo, gestiamo i permessi
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+
+      if (permission == LocationPermission.whileInUse || permission == LocationPermission.always) {
+        if (mounted) setState(() => _hasLocationPermission = true);
+
+        try {
+          Position currentPosition = await Geolocator.getCurrentPosition(
+            desiredAccuracy: LocationAccuracy.high,
+            timeLimit: const Duration(seconds: 10),
+          );
+
+          if (mounted) {
+            setState(() {
+              _userLocation = LatLng(currentPosition.latitude, currentPosition.longitude);
+            });
+          }
+        } catch (e) {
+          debugPrint("Impossibile ottenere la posizione immediata: $e");
+        }
+      } else {
+        // Se nega i permessi, potresti avvisarlo o riprovare
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Location permissions are strictly required for this mission.'), backgroundColor: Colors.red),
+          );
+        }
       }
     }
-  }
 
-
+  /// Restituisce l'icona corrispondente al tipo di sensore richiesto
   IconData _getSensorIcon(String sensorName) {
     switch (sensorName.toLowerCase()) {
       case 'photo': return Icons.camera_alt;
@@ -160,7 +194,7 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
       default: return Icons.sensors;
     }
   }
-
+  /// Costruisce la sezione della mappa interattiva (FlutterMap) con il poligono di area e la posizione del worker
   Widget _buildMapSection() {
     return SizedBox(
       height: 250,
@@ -378,7 +412,6 @@ class _MissionDetailsScreenState extends State<MissionDetailsScreen> {
                         var bufferRaw = _campaignData!['buffer'];
                         double bufferMeters = bufferRaw != null ? double.tryParse(bufferRaw.toString()) ?? 0.0 : 0.0;
 
-                        // Usiamo il nuovo file centrale di controllo
                         bool isInside = GeoUtils.isPointInBounds(
                           currentLat: _userLocation!.latitude,
                           currentLng: _userLocation!.longitude,

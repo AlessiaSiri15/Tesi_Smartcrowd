@@ -5,7 +5,8 @@ import 'campaign_jobs_page.dart';
 import 'login_screen.dart';
 import 'edit_campagna_dialog.dart';
 import 'add_campaign_page.dart';
-
+///rappresenta la schermata principale per la gestione delle campagne (lato manager),
+/// offrendo funzionalità di ricerca, aggiornamento in tempo reale, gestione dei badge di stato e timeout della sessione.
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({Key? key}) : super(key: key);
@@ -30,18 +31,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _startSessionTimer();
     _loadCampaigns();
   }
-
+  /// Avvia o ricarica l'elenco delle campagne prelevandolo dal server tramite ApiService
   void _loadCampaigns() {
     setState(() {
       _campaignsFuture = ApiService.getCampaigns();
     });
   }
-
+  /// Avvia il timer di sessione, resettandolo o schedulandone la scadenza per inattività
   void _startSessionTimer() {
     _sessionTimer?.cancel();
     _sessionTimer = Timer(const Duration(minutes: sessionTimeoutMinutes), _handleSessionTimeout);
   }
-
+  /// Gestisce il timeout della sessione eseguendo il logout forzato e reindirizzando l'utente alla schermata di login
   void _handleSessionTimeout() {
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(

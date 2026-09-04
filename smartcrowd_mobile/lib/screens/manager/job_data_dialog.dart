@@ -5,7 +5,10 @@ import 'package:latlong2/latlong.dart';
 import '../../services/api_service.dart';
 import '../../services/download_service.dart';
 import '../../services/media_service.dart';
-import 'media_dialog_helper.dart';
+import '../../widgets/media_dialog_helper.dart';
+
+/// rappresenta un modale che mostra i dati dettagliati di un job completato da un worker,
+/// incluse le informazioni generali, i sensori mancanti, le mappe di localizzazione delle letture e i pulsanti di download.
 class JobDataDialog extends StatefulWidget {
   final Map<String, dynamic> job;
   final Map<String, dynamic> campaign;
@@ -26,7 +29,7 @@ class _JobDataDialogState extends State<JobDataDialog> {
     super.initState();
     _fetchSensorData();
   }
-
+  /// Recupera dal backend i dati dei sensori registrati per questo specifico job e calcola eventuali sensori mancanti
   Future<void> _fetchSensorData() async {
     final jobId = widget.job['_id'] ?? widget.job['id'];
     final data = await ApiService.getSensorData(jobId);
@@ -97,7 +100,7 @@ class _JobDataDialogState extends State<JobDataDialog> {
                 ],
 
                 const Divider(height: 24, thickness: 1),
-
+                // Genera la lista delle card dei sensori o un messaggio se non ci sono dati
                 if (_sensorData.isEmpty)
                   const Center(child: Padding(padding: EdgeInsets.all(20.0), child: Text("No sensor data recorded for this job.")))
                 else
@@ -109,7 +112,7 @@ class _JobDataDialogState extends State<JobDataDialog> {
       ),
     );
   }
-
+  /// Costruisce la card grafica per ciascun sensore registrato, mostrando mappa, letture e pulsante di download
   Widget _buildSensorCard(Map<String, dynamic> sensorItem) {
     final String name = sensorItem['name'] ?? 'Sensor';
     final List<dynamic> readings = sensorItem['data'] ?? [];
@@ -285,7 +288,7 @@ class _JobDataDialogState extends State<JobDataDialog> {
     );
   }
 
-  void _showMediaDialog(BuildContext context, String sensorName, dynamic payload) {
+ /* void _showMediaDialog(BuildContext context, String sensorName, dynamic payload) {
     final String mediaUrl = MediaService.getMediaUrl(sensorName: sensorName, payloadId: payload);
     final String lowerName = sensorName.toLowerCase();
 
@@ -344,5 +347,5 @@ class _JobDataDialogState extends State<JobDataDialog> {
         ),
       ),
     );
-  }
+  }*/
 }

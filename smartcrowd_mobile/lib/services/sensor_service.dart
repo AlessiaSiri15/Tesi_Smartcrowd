@@ -10,7 +10,6 @@ import 'package:light/light.dart';
 import 'package:dchs_motion_sensors/dchs_motion_sensors.dart';
 import 'dart:convert';
 
-/// [SensorService]
 /// Servizio centralizzato per la gestione dell'hardware del dispositivo,
 /// la richiesta dei permessi di sistema, l'acquisizione multimediale (foto, video, audio)
 /// e la lettura dei sensori fisici per la raccolta dati nelle missioni.
@@ -139,7 +138,7 @@ class SensorService {
   // =========================================================================
   // LETTURA DI UN SINGOLO VALORE PER SENSORE (FORMATO JSON)
   // =========================================================================
-  /// Legge un singolo campione dai sensori hardware dello smartphone (accelerometro, giroscopio, luce, ecc.),
+  /// Legge un singolo campione dai sensori hardware dello smartphone
   /// strutturando il risultato in formato JSON compatibile con il backend.
   Future<String?> captureHardwareSensor(String sensorType, BuildContext context) async {
 

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
-import 'sensor_form_dialog.dart'; // Assicurati di avere questo dialog per configurare il singolo sensore
+import 'sensor_form_dialog.dart';
 
+/// rappresenta la schermata di gestione dei sensori per una campagna (lato manager),
+/// consentendo di aggiungere nuovi sensori configurati tramite modale o di rimuovere quelli esistenti.
 class AddSensoriPage extends StatefulWidget {
   final List<Map<String, dynamic>> initialSensori;
   const AddSensoriPage({super.key, required this.initialSensori});
@@ -12,7 +14,7 @@ class AddSensoriPage extends StatefulWidget {
 class _AddSensoriPageState extends State<AddSensoriPage> {
   late List<Map<String, dynamic>> _sensori;
 
-  // Lista dei sensori supportati dal server del professore
+  // Lista dei sensori supportati dal server
   final List<String> _sensoriDisponibili = ["Accelerometer", "Gyroscope", "Magnetometer", "AmbientLightSensor", "GravitySensor", "LinearAccelerationSensor", "RelativeOrientationSensor", "AbsoluteOrientationSensor", "Photo", "Audio", "Video" ];
 
   @override

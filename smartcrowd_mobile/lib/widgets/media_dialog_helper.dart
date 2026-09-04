@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:audioplayers/audioplayers.dart';
-import '../../services/api_service.dart';
-import '../../services/media_service.dart';
+import '../services/api_service.dart';
+import '../services/media_service.dart';
 
 class MediaDialogHelper {
   static void show(BuildContext context, String sensorName, dynamic payload) {
@@ -48,12 +48,60 @@ class _MediaDialogContentState extends State<_MediaDialogContent> {
       payloadId: widget.payload.toString(),
     );
 
-    // Se è un video, scarichiamo il file locale passando l'header Range e il cookie
-    if (_lowerName.contains('video')) {
-      _initVideoFile();
+    // Se è un video o un audio, scarichiamo prima il file in locale con tutti gli header protetti!
+    if (_lowerName.contains('video') || _lowerName.contains('audio')) {
+      _initMediaFile();
     } else {
-      // Per foto e audio non serve il download preliminare
       _isLoading = false;
+    }
+  }
+
+  Future<void> _initMediaFile() async {
+    try {
+      final isVideo = _lowerName.contains('video');
+      final endpoint = isVideo ? 'getVideo' : 'getAudio';
+      final ext = isVideo ? 'mp4' : 'wav';
+
+      final url = Uri.parse("${ApiService.baseUrl}/api/crowdsourcer/$endpoint?id=${widget.payload}");
+
+      Map<String, String> headers = ApiService.getAuthHeaders();
+      headers['Range'] = 'bytes=0-999999999';
+
+      final response = await http.get(url, headers: headers);
+
+      if (response.statusCode == 200 || response.statusCode == 206) {
+        final tempDir = await getTemporaryDirectory();
+        final file = File('${tempDir.path}/${widget.payload}.$ext');
+        await file.writeAsBytes(response.bodyBytes);
+
+        if (isVideo) {
+          BetterPlayerConfiguration betterPlayerConfiguration = const BetterPlayerConfiguration(
+            aspectRatio: 16 / 9,
+            fit: BoxFit.contain,
+            autoPlay: true,
+            looping: false,
+          );
+
+          BetterPlayerDataSource dataSource = BetterPlayerDataSource(
+            BetterPlayerDataSourceType.file,
+            file.path,
+          );
+
+          _betterPlayerController = BetterPlayerController(betterPlayerConfiguration)
+            ..setupDataSource(dataSource);
+        } else {
+          // Prepariamo l'audio player con il file locale salvato (.wav)
+          await _audioPlayer.setSource(DeviceFileSource(file.path));
+        }
+      }
+    } catch (e) {
+      print("❌ Errore caricamento file multimediale: $e");
+    }
+
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+      });
     }
   }
 
@@ -165,7 +213,7 @@ class _MediaDialogContentState extends State<_MediaDialogContent> {
                   style: TextStyle(color: Colors.red, fontSize: 12),
                 )
 
-              // 3. AUDIO (Inalterato e perfettamente funzionante)
+              // 3. AUDIO (gestito tramite file locale scaricato con successo)
               else if (_lowerName.contains('audio'))
                   Column(
                     mainAxisSize: MainAxisSize.min,
@@ -178,7 +226,7 @@ class _MediaDialogContentState extends State<_MediaDialogContent> {
                             await _audioPlayer.pause();
                             setState(() => _isPlayingAudio = false);
                           } else {
-                            await _audioPlayer.play(UrlSource(_mediaUrl));
+                            await _audioPlayer.resume(); // Riprende dal file locale pre-caricato
                             setState(() => _isPlayingAudio = true);
                           }
                         },
