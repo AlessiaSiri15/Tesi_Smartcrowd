@@ -1,6 +1,7 @@
-# Smartcrowd_LAM
+# Tesi Smartcrowd
 Alessia Sirianni -
 Corso di Laboratorio di applicazioni mobili 2025/2026
+
 ## Guida alla Configurazione e Test Locale
 Per testare correttamente il flusso di assegnazione e svolgimento delle missioni tra il backend e l'applicazione mobile, seguire attentamente la procedura sotto indicata.
 
